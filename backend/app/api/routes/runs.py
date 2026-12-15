@@ -13,6 +13,7 @@ from sqlalchemy import select
 from app.agent.factory import build_investigator, default_agent_config
 from app.agent.graph import NODES
 from app.api.deps import Reviewer
+from app.core.config import get_settings
 from app.db.models import (
     AgentRun,
     Case,
@@ -141,7 +142,8 @@ def _run(db: DbSession, run_id: uuid.UUID) -> AgentRun:
 
 @router.post("/cases/{case_id}/runs", response_model=RunOut, status_code=201)
 def start_run(case_id: uuid.UUID, body: RunStart, db: DbSession, user: Reviewer) -> RunOut:
-    """Investigate a case. Runs inline; set ``WORKER_MODE=celery`` to queue it instead."""
+    """Investigate a case. Runs inline by default; with ``WORKER_MODE=celery`` the run is
+    queued (status ``queued``) and the worker executes it."""
     case = _case(db, case_id)
     if case.status in (
         CaseStatus.APPROVED.value,
@@ -153,8 +155,16 @@ def start_run(case_id: uuid.UUID, body: RunStart, db: DbSession, user: Reviewer)
         cfg = default_agent_config(body.config)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    run = build_investigator(db, cfg).start(case)
-    db.commit()
+    investigator = build_investigator(db, cfg)
+    if get_settings().worker_mode == "celery":
+        run = investigator.enqueue(case)
+        db.commit()
+        from app.worker import investigate
+
+        investigate.delay(str(run.id))
+    else:
+        run = investigator.start(case)
+        db.commit()
     return run_out(run)
 
 

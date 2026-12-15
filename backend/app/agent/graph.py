@@ -101,17 +101,30 @@ class Investigator:
     # ================= public API =================
 
     def start(self, case: Case, *, replay_of: AgentRun | None = None) -> AgentRun:
+        run = self.enqueue(case, replay_of=replay_of)
+        return self.run_queued(run)
+
+    def enqueue(self, case: Case, *, replay_of: AgentRun | None = None) -> AgentRun:
+        """Create the run without executing it; a worker picks it up (``run_queued``)."""
         run = AgentRun(
             case_id=case.id,
             trace_id=uuid.uuid4().hex,
             config=self.config.model_dump(),
-            status="running",
+            status="queued",
             replay_of_id=replay_of.id if replay_of else None,
         )
         self.db.add(run)
         self.db.flush()
-        state = InvestigationState(case_id=str(case.id), run_id=str(run.id), config=self.config)
         case.status = CaseStatus.IN_PROGRESS.value
+        return run
+
+    def run_queued(self, run: AgentRun) -> AgentRun:
+        if run.status != "queued":
+            raise ValueError(f"run {run.id} is {run.status}, not queued")
+        case = self.db.get(Case, run.case_id)
+        assert case is not None
+        run.status = "running"
+        state = InvestigationState(case_id=str(case.id), run_id=str(run.id), config=self.config)
         return self._execute(run, case, state, start_node="intake", nodes=NODES)
 
     def replay(self, source: AgentRun, from_node: str) -> AgentRun:
@@ -191,6 +204,15 @@ class Investigator:
             with tracer.start_as_current_span("agent.run") as span:
                 span.set_attribute("case.id", str(case.id))
                 span.set_attribute("run.id", str(run.id))
+                # Langfuse groups all runs of one case as a session.
+                span.set_attribute("langfuse.trace.name", f"investigate {case.case_type}")
+                span.set_attribute("langfuse.session.id", str(case.id))
+                span.set_attribute("langfuse.observation.type", "chain")
+                span.set_attribute("langfuse.trace.metadata.case_type", case.case_type)
+                span.set_attribute("langfuse.trace.metadata.run_id", str(run.id))
+                span.set_attribute(
+                    "langfuse.trace.metadata.replay", "true" if self._replay else "false"
+                )
                 final = graph.invoke(state, {"recursion_limit": self.config.max_steps + 5})
             result = InvestigationState.model_validate(final)
         finally:
@@ -256,6 +278,10 @@ class Investigator:
             step = state.step + 1
             with tracer.start_as_current_span(f"agent.node.{name}") as span:
                 span.set_attribute("agent", NODE_TO_AGENT.get(name, "supervisor"))
+                span.set_attribute("langfuse.observation.type", "agent")
+                span.set_attribute(
+                    "langfuse.observation.metadata.agent", NODE_TO_AGENT.get(name, "supervisor")
+                )
                 try:
                     if step > state.config.max_steps:
                         raise AgentLimitExceeded(f"step limit {state.config.max_steps} reached")

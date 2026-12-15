@@ -170,3 +170,27 @@ def test_feedback_and_replay(api: TestClient) -> None:
     assert replay.json()["replay_of_id"] == run["id"]
     bad = api.post(f"/api/v1/runs/{run['id']}/replay", json={"from_node": "nope"}, headers=h)
     assert bad.status_code == 422
+
+
+def test_celery_mode_queues_then_worker_runs(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WORKER_MODE=celery: the API only queues the run; the worker task executes it."""
+    from app import worker
+    from app.core.config import get_settings
+
+    h = api.headers_for("analyst")  # type: ignore[attr-defined]
+    case = _case_from_golden(api, h, "EXP-POA-1")
+    monkeypatch.setenv("WORKER_MODE", "celery")
+    get_settings.cache_clear()
+    queued: list[str] = []
+    monkeypatch.setattr(worker.investigate, "delay", lambda run_id: queued.append(run_id))
+
+    run = api.post(f"/api/v1/cases/{case['id']}/runs", json={}, headers=h).json()
+    assert queued == [run["id"]] and run["status"] == "queued"
+
+    assert worker.investigate.run(run["id"]) == "awaiting_review"
+    detail = api.get(f"/api/v1/runs/{run['id']}", headers=h).json()
+    assert detail["status"] == "awaiting_review" and detail["actions"]
+    # Redelivery of the same message does not run the case twice.
+    assert worker.investigate.run(run["id"]) == "awaiting_review"

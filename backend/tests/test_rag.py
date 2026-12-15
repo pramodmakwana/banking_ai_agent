@@ -98,3 +98,35 @@ def test_retrieval_eval_runs(db: Session, llm: LLMClient) -> None:
     assert set(results) == {"lexical", "vector", "hybrid"}
     # Lexical search alone already finds most sections on this corpus.
     assert results["hybrid"]["recall_at_5"] >= 0.6
+
+
+@pytest.mark.db
+def test_search_uses_the_policy_version_in_force(
+    db: Session, llm: LLMClient, tmp_path: Path
+) -> None:
+    """A later version of DOC-002 changes the proof-of-address age limit. Cases are judged
+    by the version in force on their application date (RAG-6)."""
+    from datetime import date
+
+    src = DEFAULT_CORPUS / "DOC-002-document-validity.md"
+    old = src.read_text()
+    new = (
+        old.replace('version: "', 'version: "9.', 1)
+        .replace("effective_date: ", "effective_date: 2027-06-01\n# was: ", 1)
+        .replace("90 days", "60 days")
+    )
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / src.name).write_text(old)
+    (corpus / "DOC-002-v9.md").write_text(new)
+    stats = ingest_corpus(db, llm, corpus)
+    assert stats["documents"] == 2
+
+    search = PolicySearch(db, llm)
+    query = "maximum age of proof of address days"
+    before = search.search(query, SearchConfig(use_vector=False, as_of=date(2026, 11, 20)))
+    after = search.search(query, SearchConfig(use_vector=False, as_of=date(2027, 7, 1)))
+    assert before.passages and after.passages
+    assert all("@v9." not in p.chunk_id for p in before.passages)
+    assert all("@v9." in p.chunk_id for p in after.passages)
+    assert "90 days" in before.passages[0].text and "60 days" in after.passages[0].text

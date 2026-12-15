@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import date
 
 from pydantic import BaseModel
 from sqlalchemy import select, text
@@ -26,9 +27,20 @@ _LEXICAL_SQL = text(
     SELECT id, ts_rank_cd(tsv, q) AS score
     FROM policy_chunks,
          to_tsquery('english', replace(plainto_tsquery('english', :query)::text, '&', '|')) q
-    WHERE tsv @@ q
+    WHERE tsv @@ q AND document_id = ANY(:documents)
     ORDER BY score DESC
     LIMIT :limit
+    """
+)
+
+# The version of each policy in force on a date: the latest effective on or before it.
+# Versions with no effective date count as always in force (RAG-6).
+_IN_FORCE_SQL = text(
+    """
+    SELECT DISTINCT ON (policy_id) id
+    FROM policy_documents
+    WHERE effective_date IS NULL OR CAST(:as_of AS date) IS NULL OR effective_date <= :as_of
+    ORDER BY policy_id, effective_date DESC NULLS LAST, created_at DESC
     """
 )
 
@@ -62,6 +74,9 @@ class SearchConfig:
     use_lexical: bool = True
     use_vector: bool = True
     policy_ids: list[str] = field(default_factory=list)
+    # Search only the policy versions in force on this date (the application date), so a
+    # case is judged by the rules that applied when the customer applied. None = latest.
+    as_of: date | None = None
 
 
 def rrf(rankings: list[list[uuid.UUID]], k: int = RRF_K) -> dict[uuid.UUID, float]:
@@ -84,15 +99,18 @@ class PolicySearch:
         vector: list[uuid.UUID] = []
         similarity: dict[uuid.UUID, float] = {}
 
+        documents = [r.id for r in self.db.execute(_IN_FORCE_SQL, {"as_of": cfg.as_of})]
         if cfg.use_lexical:
-            rows = self.db.execute(_LEXICAL_SQL, {"query": query, "limit": cfg.candidates})
+            rows = self.db.execute(
+                _LEXICAL_SQL, {"query": query, "limit": cfg.candidates, "documents": documents}
+            )
             lexical = [r.id for r in rows]
         if cfg.use_vector:
             qvec = self.llm.embed([query])[0]
             distance = PolicyChunk.embedding.cosine_distance(qvec)
             stmt = (
                 select(PolicyChunk.id, distance.label("d"))
-                .where(PolicyChunk.embedding.is_not(None))
+                .where(PolicyChunk.embedding.is_not(None), PolicyChunk.document_id.in_(documents))
                 .order_by(distance)
                 .limit(cfg.candidates)
             )

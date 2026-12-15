@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from app.agent.runtime import Runtime
@@ -19,6 +20,7 @@ def retrieve(rt: Runtime, state: InvestigationState) -> dict[str, Any]:
         k=state.config.rag_k,
         use_vector=state.config.rag_use_vector,
         min_similarity=state.config.rag_min_similarity,
+        as_of=date.fromisoformat(state.application_date) if state.application_date else None,
     )
     seen: dict[str, dict[str, Any]] = {}
     not_found: list[str] = []

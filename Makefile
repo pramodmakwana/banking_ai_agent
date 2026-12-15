@@ -1,4 +1,4 @@
-.PHONY: up down infra dev-backend dev-frontend migrate seed seed-docker test lint eval eval-all fmt llm-check
+.PHONY: up down infra dev-backend dev-worker dev-frontend migrate seed seed-docker test lint eval eval-all fmt llm-check
 
 up:            ## Start the full stack (Postgres, MinIO, backend, frontend)
 	docker compose up --build
@@ -7,7 +7,7 @@ down:
 	docker compose down
 
 infra:         ## Start only Postgres and MinIO, for running backend/frontend natively
-	docker compose up -d postgres minio
+	docker compose up -d postgres minio redis
 
 migrate:
 	cd backend && uv run alembic upgrade head
@@ -20,6 +20,9 @@ seed-docker:   ## Same as seed, inside the running Compose backend
 
 dev-backend:
 	cd backend && uv run uvicorn app.main:app --reload --port 8000
+
+dev-worker:    ## Celery worker (set WORKER_MODE=celery on the API too)
+	cd backend && uv run celery -A app.worker worker --loglevel=info
 
 dev-frontend:
 	cd frontend && npm run dev

@@ -115,6 +115,10 @@ class Settings(BaseSettings):
     # ---- Agent (AG-*) ----
     # "llm" uses the configured models; "rules" runs the deterministic baseline with
     # no model calls at all (useful for a demo with no LLM available).
+    # Background work: "inline" runs agents in the API process (simple, used in tests);
+    # "celery" queues agent runs and eval runs on Redis for the worker service.
+    worker_mode: str = "inline"  # inline | celery
+    redis_url: str = "redis://localhost:6379/0"
     agent_mode: str = "llm"
     rag_use_vector: bool = True
     agent_min_confidence: float = 0.6
@@ -126,6 +130,10 @@ class Settings(BaseSettings):
     # ---- Observability (NF-8) ----
     otel_enabled: bool = False
     otel_exporter_otlp_endpoint: str = "http://localhost:4318"
+    # Langfuse over OTLP (Phase 2). Set both the secret key and project ID to enable.
+    langfuse_host: str = "https://cloud.langfuse.com"  # EU; US: https://us.cloud.langfuse.com
+    langfuse_secret_key: str | None = None
+    langfuse_project_id: str | None = None
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 

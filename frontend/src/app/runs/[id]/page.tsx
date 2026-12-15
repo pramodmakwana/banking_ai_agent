@@ -47,6 +47,14 @@ async function RunView({ params }: { params: Promise<{ id: string }> }) {
         </Link>
       </div>
 
+      {(run.status === "queued" || run.status === "running") && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {run.status === "queued" ? "Queued for the background worker." : "The agents are working on this case."} Reload
+          the page in a few seconds to see the result.
+        </p>
+      )}
+      {run.error && <p className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{run.error}</p>}
+
       <Card title="Path through the agents">
         <TraceStrip nodes={run.trace.map((t) => t.node)} />
         <ol className="mt-4 space-y-1 text-sm">

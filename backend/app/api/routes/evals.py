@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser
 from app.audit import service as audit
+from app.core.config import get_settings
 from app.db.models import ActorType, EvalCaseResult, EvalRun, ReviewerFeedback
 from app.db.session import DbSession, get_sessionmaker
 
@@ -288,8 +289,8 @@ def compare(
     }
 
 
-def _execute(eval_run_id: uuid.UUID, cfg: dict[str, Any]) -> None:
-    """Runs in a background thread. Phase 2 moves this to a Celery worker."""
+def execute_eval(eval_run_id: uuid.UUID, cfg: dict[str, Any]) -> None:
+    """Run a stored eval: in a background thread (inline mode) or the Celery worker."""
     from evals.dataset import load_golden
     from evals.runner import run_eval
     from evals.store import store_result
@@ -362,7 +363,12 @@ def start_run(body: StartIn, db: DbSession, user: CurrentUser) -> RunOut:
         payload={"eval_run_id": str(run.id), "config": body.config},
     )
     db.commit()
-    threading.Thread(target=_execute, args=(run.id, cfg), daemon=True).start()
+    if get_settings().worker_mode == "celery":
+        from app.worker import run_eval as run_eval_task
+
+        run_eval_task.delay(str(run.id), cfg)
+    else:
+        threading.Thread(target=execute_eval, args=(run.id, cfg), daemon=True).start()
     return run_out(run)
 
 

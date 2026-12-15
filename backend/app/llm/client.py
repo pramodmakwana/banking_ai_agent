@@ -158,6 +158,12 @@ class LLMClient:
         with tracer.start_as_current_span(f"llm.{stage.value}") as span:
             span.set_attribute("llm.provider", provider_name)
             span.set_attribute("llm.model", model)
+            # OpenTelemetry GenAI conventions, which Langfuse reads as a generation.
+            # Prompts and completions are not exported: they can hold customer data.
+            span.set_attribute("langfuse.observation.type", "generation")
+            span.set_attribute("gen_ai.system", provider_name)
+            span.set_attribute("gen_ai.request.model", model)
+            span.set_attribute("langfuse.observation.metadata.stage", stage.value)
             key = request_key(provider_name, request)
             response = self.cache.get(key) if self.cache else None
             if response is None:
@@ -176,6 +182,10 @@ class LLMClient:
             span.set_attribute("llm.cached", response.cached)
             span.set_attribute("llm.input_tokens", response.usage.input_tokens)
             span.set_attribute("llm.output_tokens", response.usage.output_tokens)
+            span.set_attribute("gen_ai.usage.input_tokens", response.usage.input_tokens)
+            span.set_attribute("gen_ai.usage.output_tokens", response.usage.output_tokens)
+            if response.cost_usd is not None:
+                span.set_attribute("gen_ai.usage.cost", response.cost_usd)
 
         if tracker:
             tracker.record(
