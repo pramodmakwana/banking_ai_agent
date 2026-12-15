@@ -23,6 +23,9 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.49b0",
 ]
 
+[project.optional-dependencies]
+rerank = ["sentence-transformers>=3.3"]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",

@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     embedding_provider: ProviderName = ProviderName.OLLAMA
     embedding_dim: int = 768
 
+    # ---- Retrieval (RAG-2, RAG-3, RAG-5) ----
+    rag_reranker: str = "none"  # none | bge
+    rag_reranker_model: str = "BAAI/bge-reranker-base"
+    rag_top_k: int = 5
+    rag_candidates: int = 25
+    rag_min_similarity: float = 0.5
+
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
 
