@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.agent.graph import NODES, Investigator
-from app.agent.state import AgentConfig, Decision
+from app.agent.state import AgentConfig, Decision, InvestigationState
 from app.core.config import Settings, Stage
 from app.db.models import AgentRun, AuditEvent, Case, GraphCheckpoint, ProposedAction
 from app.llm.client import LLMClient
@@ -99,7 +99,7 @@ def test_llm_judgment_is_guarded(sessions, settings: Settings) -> None:
     """A model that approves a DOB mismatch and invents a citation is overruled (AG-4, RAG-4)."""
 
     def handler(req: ChatRequest) -> ChatResponse:
-        if req.response_format and req.response_format.name == "_AssessOut":
+        if req.response_format and req.response_format.name == "AssessOut":
             body = {
                 "risk_rating": "low",
                 "decision": "approve",
@@ -153,6 +153,14 @@ def test_fail_safe_escalates(sessions, settings: Settings) -> None:
         assert "search index unavailable" in (run.error or "")
         proposals = db.scalars(select(ProposedAction).where(ProposedAction.run_id == run.id)).all()
         assert [p.arguments["status"] for p in proposals] == ["escalated"]
+        assert (
+            inv.route(
+                "retrieve_policy",
+                "assess",
+                InvestigationState(case_id="x", run_id="y", status="failed"),
+            )
+            == "fail_safe"
+        )
 
 
 def test_replay_from_node_with_new_config(sessions, settings: Settings) -> None:
@@ -173,6 +181,68 @@ def test_replay_from_node_with_new_config(sessions, settings: Settings) -> None:
                 .order_by(GraphCheckpoint.step)
             )
         ]
-        assert nodes == ["assess", "propose_actions", "await_review"]
+        assert nodes == ["assess", "propose_actions", "critic", "await_review"]
         assert replay.recommendation is not None
         assert replay.recommendation["decision"] == source.recommendation["decision"]  # type: ignore[index]
+
+
+def test_analytics_finds_reused_document(sessions, settings: Settings) -> None:
+    """Only a database query can find this: the passport was used by another customer."""
+    system = AgentSystem(RULES, sessions, fake_llm(settings), tag="t6")
+    out = system(golden("DUP-DOC-1"))
+    assert out.decision is not None and out.decision.value == "escalate"
+    assert "identity_document.document_number_reused" in {d.field for d in out.discrepancies}
+    sqls = [q["sql"] for q in out.meta["analytics"]]
+    assert sqls and all(s.startswith("SELECT") and "LIMIT" in s for s in sqls)
+    same = system(golden("HIST-SAME-1"))
+    assert same.decision is not None and same.decision.value == "approve"
+
+
+def test_model_sql_is_validated_and_falls_back(sessions, settings: Settings) -> None:
+    """A model that writes a destructive query is refused; the reviewed query answers instead."""
+
+    def handler(req: ChatRequest) -> ChatResponse:
+        if req.response_format and req.response_format.name == "_SqlPlan":
+            plan = {
+                "queries": [
+                    {"question_id": "document_reuse", "sql": "DELETE FROM cases"},
+                    {"question_id": "case_history", "sql": "SELECT * FROM cases"},
+                ]
+            }
+            return ChatResponse(provider="ollama", model=req.model, text=json.dumps(plan))
+        return ChatResponse(provider="ollama", model=req.model, text="")
+
+    cfg = RULES.model_copy(update={"analytics_method": "llm"})
+    system = AgentSystem(cfg, sessions, fake_llm(settings, handler), tag="t7")
+    out = system(golden("DUP-DOC-2"))
+    errors = [q["error"] for q in out.meta["analytics"] if q["error"]]
+    assert any("only SELECT" in e for e in errors)
+    assert any("allow-list" in e for e in errors)
+    assert "identity_document.document_number_reused" in {d.field for d in out.discrepancies}
+
+
+def test_critic_sends_llm_draft_back_then_repairs(sessions, settings: Settings) -> None:
+    """The model keeps inventing a date; the critic loops twice, then repairs and escalates."""
+    calls = {"assess": 0}
+
+    def handler(req: ChatRequest) -> ChatResponse:
+        if req.response_format and req.response_format.name == "AssessOut":
+            calls["assess"] += 1
+            body = {
+                "risk_rating": "medium",
+                "decision": "request_documents",
+                "summary": "The name differs. The customer was born on 1901-01-01.",
+                "citations": [],
+                "confidence": 0.9,
+            }
+            return ChatResponse(provider="ollama", model=req.model, text=json.dumps(body))
+        return ChatResponse(provider="ollama", model=req.model, text="")
+
+    cfg = RULES.model_copy(update={"assess_method": "llm", "max_critic_retries": 2})
+    system = AgentSystem(cfg, sessions, fake_llm(settings, handler), tag="t8")
+    out = system(golden("IDM-NAME-1"))
+    assert calls["assess"] == 3  # first draft + two revisions
+    assert out.meta["trace"].count("critic") == 3
+    assert out.meta["critic"]["verdict"] == "repaired"
+    assert out.decision is not None and out.decision.value == "escalate"
+    assert any("critic:" in g for g in out.meta["guardrails"])

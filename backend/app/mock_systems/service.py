@@ -22,6 +22,8 @@ from app.db.models import (
     MockCoreAccount,
     MockCrmCustomer,
     MockDocumentRequest,
+    MockEmail,
+    MockTicket,
 )
 from app.db.session import DbSession
 
@@ -228,6 +230,101 @@ def list_document_requests(customer_id: str, db: DbSession) -> list[DocumentRequ
         )
         for r in rows
     ]
+
+
+# ---------------- tickets and customer email (Action & Integration agent) ----------------
+
+
+class TicketIn(BaseModel):
+    queue: str = Field(pattern="^(compliance|operations|fraud)$")
+    title: str = Field(min_length=5, max_length=200)
+    body: str = Field(min_length=5, max_length=4000)
+    priority: str = Field(default="normal", pattern="^(low|normal|high)$")
+    case_reference: str | None = None
+
+
+class TicketOut(BaseModel):
+    ticket_id: str
+    queue: str
+    title: str
+    priority: str
+    status: str
+    case_reference: str | None
+
+
+@router.post("/tickets", response_model=TicketOut)
+def create_ticket(body: TicketIn, db: DbSession, idempotency_key: IdemKey = None) -> Any:
+    payload = body.model_dump(mode="json")
+    if (prior := _idempotent(db, idempotency_key, "ticket.create", payload)) is not None:
+        return prior.response
+    t = MockTicket(ticket_id=f"TK-{uuid.uuid4().hex[:8].upper()}", **payload)
+    db.add(t)
+    db.flush()
+    response = jsonable_encoder(
+        TicketOut(
+            ticket_id=t.ticket_id,
+            queue=t.queue,
+            title=t.title,
+            priority=t.priority,
+            status=t.status or "open",
+            case_reference=t.case_reference,
+        )
+    )
+    assert idempotency_key is not None
+    _remember(db, idempotency_key, "ticket.create", payload, response)
+    db.commit()
+    return response
+
+
+@router.get("/tickets", response_model=list[TicketOut])
+def list_tickets(db: DbSession, case_reference: str | None = None) -> list[TicketOut]:
+    stmt = select(MockTicket)
+    if case_reference:
+        stmt = stmt.where(MockTicket.case_reference == case_reference)
+    return [
+        TicketOut(
+            ticket_id=t.ticket_id,
+            queue=t.queue,
+            title=t.title,
+            priority=t.priority,
+            status=t.status,
+            case_reference=t.case_reference,
+        )
+        for t in db.scalars(stmt)
+    ]
+
+
+class EmailIn(BaseModel):
+    customer_id: str
+    subject: str = Field(min_length=3, max_length=200)
+    body: str = Field(min_length=10, max_length=8000)
+    case_reference: str | None = None
+
+
+class EmailOut(BaseModel):
+    email_id: str
+    customer_id: str
+    subject: str
+    status: str = "queued"
+
+
+@router.post("/emails", response_model=EmailOut)
+def send_email(body: EmailIn, db: DbSession, idempotency_key: IdemKey = None) -> Any:
+    payload = body.model_dump(mode="json")
+    if (prior := _idempotent(db, idempotency_key, "email.send_customer", payload)) is not None:
+        return prior.response
+    if db.get(MockCrmCustomer, body.customer_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer not found")
+    e = MockEmail(email_id=f"EM-{uuid.uuid4().hex[:8].upper()}", **payload)
+    db.add(e)
+    db.flush()
+    response = jsonable_encoder(
+        EmailOut(email_id=e.email_id, customer_id=e.customer_id, subject=e.subject)
+    )
+    assert idempotency_key is not None
+    _remember(db, idempotency_key, "email.send_customer", payload, response)
+    db.commit()
+    return response
 
 
 # ---------------- sanctions and PEP screening (Phase 2, SAN-007) ----------------

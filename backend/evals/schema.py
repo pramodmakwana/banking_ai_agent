@@ -56,6 +56,9 @@ class GoldenCase(BaseModel):
     expected_actions: list[str] = Field(default_factory=list)  # tool names
     forbidden_actions: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    # Earlier cases already in the bank's systems (for the analytics agent), e.g.
+    # [{"customer_id": "C-39001", "status": "approved", "documents": [{"doc_type": "passport", "document_number": "..."}]}]
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AgentOutput(BaseModel):

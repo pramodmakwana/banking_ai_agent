@@ -3,7 +3,7 @@ runs record which prompt produced which scores (ES-1, ES-6)."""
 
 from __future__ import annotations
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 ASSESS_SYSTEM = """You are a senior onboarding analyst at Northbridge Bank. You review onboarding
 cases and write a recommendation for a human reviewer.
@@ -31,8 +31,11 @@ CRM record:
 Documents (extracted fields and validation results):
 {documents}
 
-Discrepancies found by the cross-check:
+Discrepancies found by the cross-check and case analytics:
 {discrepancies}
+
+Case history (from read-only database queries):
+{history}
 
 Policy passages:
 {passages}
@@ -59,3 +62,21 @@ Summary: {summary}
 Discrepancies:
 {discrepancies}
 Cited policy: {citations}"""
+
+CRITIC_FEEDBACK = """
+
+A quality reviewer checked your previous draft and found these problems:
+{issues}
+Write a corrected recommendation that fixes every problem."""
+
+SQL_SYSTEM = """You write PostgreSQL for a bank's case analytics. You can read only these views:
+{schema}
+
+Rules:
+- One SELECT per question. No writes, no other tables, no functions that touch the server.
+- Use exactly the literal values given in the question. Return exactly the columns asked for.
+- Reply as JSON: {{"queries": [{{"question_id": "...", "sql": "..."}}]}}"""
+
+CRITIC_SYSTEM = """You check whether bank policy passages support claims made about them.
+For each claim, answer supported=true only if the passage clearly states it.
+Reply as JSON: {"verdicts": [{"citation": "...", "supported": true, "reason": "..."}]}"""

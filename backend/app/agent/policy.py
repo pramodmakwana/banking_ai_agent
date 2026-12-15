@@ -76,6 +76,18 @@ def template_actions(
                 },
                 rationale="Mandatory escalation trigger (ESC-005 1.1).",
             ),
+            ProposedStep(
+                tool="ticket.create",
+                arguments={
+                    "queue": "compliance",
+                    "title": "Onboarding case escalated for compliance review",
+                    "body": f"Escalation triggers: {reasons}. See the case note for the evidence."[
+                        :3900
+                    ],
+                    "priority": "high",
+                },
+                rationale="Route the case to the compliance queue (ESC-005 1.2).",
+            ),
             note,
         ]
     if decision in (Decision.REQUEST_DOCUMENTS, Decision.HOLD):

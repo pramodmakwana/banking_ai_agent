@@ -75,6 +75,22 @@ class StatusIn(BaseModel):
     reason: str = Field(min_length=5, max_length=1000)
 
 
+class TicketCreateIn(BaseModel):
+    queue: Literal["compliance", "operations", "fraud"] = Field(
+        description="Work queue to route to"
+    )
+    title: str = Field(min_length=5, max_length=200)
+    body: str = Field(
+        min_length=5, max_length=4000, description="What the team must look at and why"
+    )
+    priority: Literal["low", "normal", "high"] = "normal"
+
+
+class EmailIn(CustomerRef):
+    subject: str = Field(min_length=3, max_length=200)
+    body: str = Field(min_length=10, max_length=8000)
+
+
 class NoInput(BaseModel):
     pass
 
@@ -108,6 +124,16 @@ def core_get_status(ctx: ToolContext, args: CustomerRef) -> dict[str, Any]:
 def send_document_request(ctx: ToolContext, args: DocumentRequestIn) -> dict[str, Any]:
     body = {**args.model_dump(mode="json"), "case_reference": _case_ref(ctx)}
     return _call(ctx, "POST", "/document-requests", json=body)
+
+
+def ticket_create(ctx: ToolContext, args: TicketCreateIn) -> dict[str, Any]:
+    body = {**args.model_dump(mode="json"), "case_reference": _case_ref(ctx)}
+    return _call(ctx, "POST", "/tickets", json=body)
+
+
+def email_send_customer(ctx: ToolContext, args: EmailIn) -> dict[str, Any]:
+    body = {**args.model_dump(mode="json"), "case_reference": _case_ref(ctx)}
+    return _call(ctx, "POST", "/emails", json=body)
 
 
 def case_get_details(ctx: ToolContext, args: NoInput) -> dict[str, Any]:
@@ -205,6 +231,24 @@ TOOLS: dict[str, Tool] = {
             "write",
             send_document_request,
             risk="low",
+            execute_roles=frozenset({"analyst", "compliance"}),
+        ),
+        Tool(
+            "ticket.create",
+            "Open a ticket in a work queue (compliance, operations, fraud). Write: needs human approval.",
+            TicketCreateIn,
+            "write",
+            ticket_create,
+            risk="low",
+            execute_roles=frozenset({"analyst", "compliance"}),
+        ),
+        Tool(
+            "email.send_customer",
+            "Email the customer. Never use it to explain an escalation. Write: needs human approval.",
+            EmailIn,
+            "write",
+            email_send_customer,
+            risk="medium",
             execute_roles=frozenset({"analyst", "compliance"}),
         ),
         Tool(

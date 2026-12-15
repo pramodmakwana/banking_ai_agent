@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agent.graph import Investigator
 from app.agent.state import AgentConfig, InvestigationState
 from app.core.config import ProviderName, Stage, get_settings
-from app.db.models import Case, GraphCheckpoint, MockCrmCustomer, ProposedAction, ToolCallRecord
+from app.db.models import (
+    Case,
+    Document,
+    GraphCheckpoint,
+    MockCrmCustomer,
+    ProposedAction,
+    ToolCallRecord,
+)
 from app.documents.generator import make_mrz, render_pdf
 from app.documents.schemas import DocType
 from app.documents.service import ingest_upload
@@ -43,6 +50,36 @@ def render_document(
         bad = str((int(line2[9]) + 1) % 10)
         fields["mrz"] = f"{line1}\n{line2[:9]}{bad}{line2[10:]}"
     return render_pdf(DocType(doc_type), fields, extra_text)
+
+
+def seed_history(db: Session, golden: GoldenCase, tag: str) -> None:
+    """Earlier cases the analytics agent can find with SQL."""
+    for n, item in enumerate(golden.history):
+        prior = Case(
+            reference=f"HIST-{tag}-{golden.case_key}-{n}",
+            case_type=golden.case_type,
+            customer_ref=item["customer_id"],
+            status=item.get("status", "closed"),
+            application={},
+        )
+        db.add(prior)
+        db.flush()
+        for doc in item.get("documents", []):
+            db.add(
+                Document(
+                    case_id=prior.id,
+                    filename=f"{doc['doc_type']}.pdf",
+                    mime_type="application/pdf",
+                    size_bytes=0,
+                    sha256="0" * 64,
+                    storage_key=f"history/{prior.id}",
+                    doc_type=doc["doc_type"],
+                    extracted_fields={
+                        "fields": {"document_number": {"value": doc["document_number"]}}
+                    },
+                )
+            )
+    db.flush()
 
 
 def seed_crm(db: Session, crm: dict[str, Any]) -> None:
@@ -89,6 +126,7 @@ class AgentSystem:
     def __call__(self, golden: GoldenCase) -> AgentOutput:
         with self.sessions() as db:
             seed_crm(db, golden.crm_record)
+            seed_history(db, golden, self.tag)
             db.commit()  # the mock CRM serves from its own session
             case = Case(
                 reference=f"EVAL-{self.tag}-{golden.case_key}",
@@ -153,7 +191,17 @@ class AgentSystem:
             tool_calls=[c.tool_name for c in calls if c.status != "proposed"],
             proposed_actions=[p.tool_name for p in proposals],
             error="; ".join(state.errors) or None,
-            meta={"run_id": str(run_id), "guardrails": rec.guardrails_applied if rec else []},
+            meta={
+                "run_id": str(run_id),
+                "guardrails": rec.guardrails_applied if rec else [],
+                "trace": state.trace,
+                "analytics": [a.model_dump() for a in state.analytics],
+                "critic": {
+                    "verdict": rec.critic_verdict if rec else None,
+                    "attempts": len(state.critiques),
+                    "issues": [i.model_dump() for c in state.critiques for i in c.issues],
+                },
+            },
         )
 
 

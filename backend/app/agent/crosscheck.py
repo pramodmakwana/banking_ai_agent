@@ -239,6 +239,10 @@ def cross_check(
                         field=f"{prefix}.document_number",
                         severity=Severity.CRITICAL,
                         kind="invalid",
+                        values={
+                            "document_number": _doc_values(doc).get("document_number"),
+                            "check": "mrz_checksum failed",
+                        },
                         explanation=issue.get("message", "MRZ check failed."),
                         policy_hint="document tampering suspected escalate",
                     )

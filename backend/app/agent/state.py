@@ -43,6 +43,13 @@ class ProposedStep(BaseModel):
     action_id: str | None = None
 
 
+class CriticIssue(BaseModel):
+    check: str  # citations | evidence | numbers | actions
+    severity: str  # block | warn
+    message: str
+    target: str | None = None  # citation key, discrepancy field, tool name, ...
+
+
 class Recommendation(BaseModel):
     """What the reviewer sees (AG-3)."""
 
@@ -55,6 +62,31 @@ class Recommendation(BaseModel):
     confidence: float = 1.0
     guardrails_applied: list[str] = Field(default_factory=list)
     policy_not_found: list[str] = Field(default_factory=list)  # RAG-5
+    critic_verdict: str | None = None  # pass | repaired
+    critic_issues: list[CriticIssue] = Field(default_factory=list)
+
+
+class AnalyticsQuery(BaseModel):
+    """One question the analytics agent answered with SQL (read-only, validated)."""
+
+    question: str
+    sql: str
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+    finding: str | None = None  # plain-English answer
+
+
+class Critique(BaseModel):
+    """The Evaluator & Critic agent's verdict on a draft recommendation."""
+
+    verdict: str  # pass | revise | repaired
+    attempt: int
+    issues: list[CriticIssue] = Field(default_factory=list)
+    checks_run: list[str] = Field(default_factory=list)
+    repaired: list[str] = Field(default_factory=list)  # what the critic fixed itself
+
+    def blocking(self) -> list[CriticIssue]:
+        return [i for i in self.issues if i.severity == "block"]
 
 
 class AgentConfig(BaseModel):
@@ -63,6 +95,9 @@ class AgentConfig(BaseModel):
     extraction_method: str = "llm"  # llm | rules
     assess_method: str = "llm"  # llm | rules
     propose_method: str = "llm"  # llm | rules
+    analytics_method: str = "rules"  # llm (text-to-SQL) | rules (fixed, parameterised queries)
+    critic_method: str = "rules"  # llm (judge checks citation support) | rules
+    max_critic_retries: int = 2  # critic -> investigation loops before the critic repairs
     rag_use_vector: bool = True
     rag_k: int = 5
     rag_min_similarity: float = 0.5
@@ -91,7 +126,10 @@ class InvestigationState(BaseModel):
     discrepancies: list[Discrepancy] = Field(default_factory=list)
     passages: list[dict[str, Any]] = Field(default_factory=list)
     policy_not_found: list[str] = Field(default_factory=list)
+    analytics: list[AnalyticsQuery] = Field(default_factory=list)
     recommendation: Recommendation | None = None
+    critique: Critique | None = None
+    critiques: list[Critique] = Field(default_factory=list)  # every attempt, for evaluation
 
     status: str = "running"  # running | awaiting_review | escalated | completed | failed
     errors: list[str] = Field(default_factory=list)

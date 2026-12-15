@@ -77,6 +77,10 @@ jobs:
       # The real LangGraph agent over the 40-case golden set, offline (no model calls,
       # no API keys). Fails the PR if a metric drops below its floor (CI-2).
       - run: uv run python -m evals.run --config ../evals/configs/ci-rules.yaml
+      # Evaluator & Critic agent: inject known faults into real drafts; must catch them all.
+      - run: uv run python -m evals.critic_eval
+      # Investigation & Analytics agent: SQL harness check plus hostile-query blocking.
+      - run: uv run python -m evals.sql_eval
       - uses: actions/upload-artifact@v4
         if: always()
         with:
