@@ -28,7 +28,10 @@ class LocalStorage:
         return (self.root / key).read_bytes()
 
     def url(self, key: str, expires_seconds: int = 300) -> str:
-        return f"/api/v1/documents/raw/{key}"
+        from app.core.security import create_token
+
+        token = create_token({"key": key}, ttl_minutes=max(1, expires_seconds // 60))
+        return f"/api/v1/documents/raw/{key}?t={token}"  # short-lived link (SEC-3)
 
 
 class S3Storage:

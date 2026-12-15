@@ -657,11 +657,15 @@ class Investigator:
         ).all()
         if pending:
             return {"status": "awaiting_review"}
-        return {}
+        return {"status": "closing"}
 
     def node_close(self, state: InvestigationState) -> dict[str, Any]:
         if state.status == "awaiting_review":
             return {}
+        # Every proposal has a decision. If none of them moved the case on, it goes
+        # back to the reviewer's queue as work in progress.
+        if self.case.status == CaseStatus.AWAITING_REVIEW.value:
+            self.case.status = CaseStatus.IN_PROGRESS.value
         return {"status": "completed"}
 
     def node_fail_safe(self, state: InvestigationState) -> dict[str, Any]:

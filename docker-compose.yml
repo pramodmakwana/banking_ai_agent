@@ -32,7 +32,7 @@ services:
     profiles: ["observability"]
 
   backend:
-    build: ./backend
+    build: { context: ., dockerfile: backend/Dockerfile }
     env_file: [.env]
     environment:
       DATABASE_URL: postgresql+psycopg://bank:bank@postgres:5432/bank

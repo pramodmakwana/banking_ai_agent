@@ -16,6 +16,7 @@ from app.documents.storage import get_storage
 from app.llm import get_llm_client
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
+public_router = APIRouter(prefix="/api/v1", tags=["documents"])
 
 
 class DocumentOut(BaseModel):
@@ -81,11 +82,18 @@ def list_documents(case_id: uuid.UUID, db: DbSession) -> list[DocumentOut]:
     return [_out(d) for d in docs]
 
 
-@router.get("/documents/raw/{key:path}")
-def raw(key: str) -> Response:
-    """Local-storage download (S3 uses presigned URLs instead)."""
+@public_router.get("/documents/raw/{key:path}")
+def raw(key: str, t: str = "") -> Response:
+    """Local-storage download behind a short-lived signed link, like S3 presigned URLs."""
+    from app.core.security import InvalidToken, decode_token
+
     if ".." in key:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "bad key")
+    try:
+        if decode_token(t).get("key") != key:
+            raise InvalidToken("wrong key")
+    except InvalidToken as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "link expired or invalid") from exc
     try:
         data = get_storage().get(key)
     except FileNotFoundError as exc:

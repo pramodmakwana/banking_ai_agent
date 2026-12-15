@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     mock_latency_ms: int = 0
     tool_timeout_seconds: float = 10.0
 
+    # ---- Sign-in (SEC-5) ----
+    # Signs session tokens. The default only works in dev; set AUTH_SECRET anywhere else.
+    auth_secret: str = "dev-only-change-me"
+    auth_token_ttl_minutes: int = 12 * 60
+
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
 
@@ -97,6 +102,13 @@ class Settings(BaseSettings):
     llm_cache_enabled: bool = True
     llm_cache_dir: str = ".data/llm-cache"
     eval_run_budget_usd: float = 2.00
+
+    # ---- Agent (AG-*) ----
+    # "llm" uses the configured models; "rules" runs the deterministic baseline with
+    # no model calls at all (useful for a demo with no LLM available).
+    agent_mode: str = "llm"
+    rag_use_vector: bool = True
+    agent_min_confidence: float = 0.6
 
     # ---- Agent limits (AG-5) ----
     agent_max_steps: int = 25

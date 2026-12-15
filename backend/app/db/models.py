@@ -225,6 +225,10 @@ class ProposedAction(TimestampMixin, Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decision_reason: Mapped[str | None] = mapped_column(Text)
     edited_arguments: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Four-eyes (HR-5): [{user_id, role, at}], one entry per distinct approver.
+    approvals: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 

@@ -27,6 +27,8 @@ class CaseOut(BaseModel):
     risk_rating: str | None
     customer_ref: str | None
     application_date: date | None
+    application: dict[str, Any] = {}
+    summary: str | None = None
     created_at: datetime
     updated_at: datetime
 
