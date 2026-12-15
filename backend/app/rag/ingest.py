@@ -21,7 +21,10 @@ log = logging.getLogger(__name__)
 DEFAULT_CORPUS = Path(__file__).resolve().parents[3] / "data" / "policies"
 
 
-def ingest_corpus(db: Session, llm: LLMClient, root: Path = DEFAULT_CORPUS) -> dict[str, int]:
+def ingest_corpus(
+    db: Session, llm: LLMClient | None, root: Path = DEFAULT_CORPUS, *, embed: bool = True
+) -> dict[str, int]:
+    """``embed=False`` stores chunks for full-text search only (offline CI)."""
     stats = {"documents": 0, "unchanged": 0, "chunks": 0}
     for path in sorted(root.glob("*.md")):
         meta, chunks = parse_policy(path)
@@ -30,7 +33,11 @@ def ingest_corpus(db: Session, llm: LLMClient, root: Path = DEFAULT_CORPUS) -> d
                 PolicyDocument.policy_id == meta.policy_id, PolicyDocument.version == meta.version
             )
         )
-        if existing and existing.sha256 == meta.sha256:
+        if (
+            existing
+            and existing.sha256 == meta.sha256
+            and not (embed and _missing_vectors(db, existing.id))
+        ):
             stats["unchanged"] += 1
             continue
         if existing:
@@ -51,7 +58,9 @@ def ingest_corpus(db: Session, llm: LLMClient, root: Path = DEFAULT_CORPUS) -> d
         db.flush()
 
         texts = [f"{c.heading_path}\n{c.text}" for c in chunks]
-        vectors = llm.embed(texts) if texts else []
+        vectors: list[list[float] | None] = (
+            list(llm.embed(texts)) if (embed and llm and texts) else [None] * len(texts)
+        )
         for chunk, vector in zip(chunks, vectors, strict=True):
             db.add(
                 PolicyChunk(
@@ -76,6 +85,17 @@ def ingest_corpus(db: Session, llm: LLMClient, root: Path = DEFAULT_CORPUS) -> d
         log.info("ingested policy", extra={"policy_id": meta.policy_id, "chunks": len(chunks)})
     db.commit()
     return stats
+
+
+def _missing_vectors(db: Session, document_id: object) -> bool:
+    return (
+        db.scalar(
+            select(PolicyChunk.id)
+            .where(PolicyChunk.document_id == document_id, PolicyChunk.embedding.is_(None))
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def main() -> None:

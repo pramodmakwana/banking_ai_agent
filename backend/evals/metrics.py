@@ -28,6 +28,9 @@ def normalise(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
+NOT_SCORED = {"mrz"}  # validated by checksum rules rather than compared as text
+
+
 def _prf(tp: int, fp: int, fn: int) -> dict[str, float]:
     precision = tp / (tp + fp) if tp + fp else 1.0
     recall = tp / (tp + fn) if tp + fn else 1.0
@@ -61,7 +64,7 @@ def extraction(case: GoldenCase, out: AgentOutput) -> dict[str, float] | None:
                 fp += 1
                 fn += 1
                 doc_exact = False
-        fp += sum(1 for f in predicted if f not in doc.fields)
+        fp += sum(1 for f in predicted if f not in doc.fields and f not in NOT_SCORED)
         exact_docs += doc_exact
     return {**_prf(tp, fp, fn), "exact_match": exact_docs / len(docs_with_fields)}
 

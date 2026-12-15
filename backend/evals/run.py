@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -15,6 +16,7 @@ import yaml
 from evals.dataset import REPO_ROOT, load_golden
 from evals.gate import check, load_thresholds
 from evals.runner import run_eval, save
+from evals.schema import AgentOutput, GoldenCase
 from evals.systems import SYSTEMS
 
 
@@ -27,7 +29,13 @@ def main(argv: list[str] | None = None) -> int:
 
     config = yaml.safe_load(args.config.read_text())
     cases = load_golden(config.get("dataset_version", "v0"))
-    system = SYSTEMS[config["system"]]
+    system: Callable[[GoldenCase], AgentOutput]
+    if config["system"] == "agent":
+        from evals.agent_system import build_agent_system
+
+        system = build_agent_system(config)
+    else:
+        system = SYSTEMS[config["system"]]
     result = run_eval(
         cases,
         system,
