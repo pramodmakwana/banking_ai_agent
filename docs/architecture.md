@@ -87,7 +87,8 @@ per stage for citation relevance.
 mode it uses reviewed SQL templates; in `llm` mode the model writes the SQL from a
 schema prompt, and any query that fails validation falls back to the reviewed one.
 Every query passes `analytics/sql.py`: parsed with sqlglot, a single `SELECT`, only
-the views `analytics_cases`, `analytics_documents` and `analytics_findings`, no
+the views `analytics_cases`, `analytics_documents`, `analytics_customers` and
+`analytics_actions`, no
 denied functions, `LIMIT 100` enforced. It runs inside `SET TRANSACTION READ ONLY`
 with `SET LOCAL ROLE analytics_reader` and a statement timeout, then rolls back. The
 views expose only hashed identifiers (`md5(lower(btrim(x)))`), never raw PII.

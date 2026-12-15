@@ -6,7 +6,7 @@
 been used on another application?"). Letting a model write SQL against the production
 schema risks data changes, PII exposure and expensive queries.
 
-**Decision.** The model may only query three views that expose hashed identifiers and
+**Decision.** The model may only query four views that expose hashed identifiers and
 no raw PII. Every query is parsed and validated (single SELECT, view allow-list, no
 denied functions, forced LIMIT), and runs in a read-only transaction under the
 `analytics_reader` role, which can read the views and nothing else, with a statement
