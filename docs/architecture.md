@@ -93,6 +93,20 @@ denied functions, `LIMIT 100` enforced. It runs inside `SET TRANSACTION READ ONL
 with `SET LOCAL ROLE analytics_reader` and a statement timeout, then rolls back. The
 views expose only hashed identifiers (`md5(lower(btrim(x)))`), never raw PII.
 
+**Screening (Phase 2).** The investigation agent calls `sanctions.screen` for every
+applicant during cross-checking. Each hit becomes a `screening.sanctions` (critical) or
+`screening.pep` (major) finding with the listed entry, the name score and whether the
+date of birth matched; any screening finding forces escalation, and the critic blocks
+any action that would contact the customer. If the screening service fails, the agent
+records `screening.unavailable` (critical) instead of treating silence as a clear.
+
+**Source of funds (Phase 2).** When the application declares an annual income, the
+agent compares it with evidenced income (payslip annual salary, else gross pay x 12,
+else bank statement average credits x 12). A gap above 25 percent is a major finding
+that holds the case and requests evidence (SOF-008 1.1, 1.2); expected deposits more
+than 50 percent above evidenced income are critical and escalate (SOF-008 2.1); no
+evidence at all requests it. The critic recomputes the gap independently.
+
 **Vision.** Document Intelligence renders PDF pages to images (pypdfium2) and asks the
 local vision model (`OLLAMA_VISION_MODEL`, default `qwen2.5vl:7b`) to transcribe them;
 if no vision model answers, Tesseract OCR runs instead. The source is stored per
@@ -115,3 +129,22 @@ document. Hosted vision is blocked unless `ALLOW_EXTERNAL_VISION=true`.
   be blocked.
 - Runs are stored in `eval_runs` and `eval_case_results`, each case linked to its
   agent run for replay.
+
+## Background work and tracing (Phase 2)
+
+- `WORKER_MODE=inline` (default): the API process runs agents, and eval runs in a
+  thread. `WORKER_MODE=celery`: the API creates the run with status `queued` and sends
+  its ID through Redis; the worker (`app/worker.py`) executes it. Tasks ack late and
+  skip runs that are no longer queued, so a redelivered message never runs a case
+  twice. Compose runs the API, a worker and Redis in this mode.
+- Tracing (`app/core/telemetry.py`) exports the same spans to an OTLP collector and/or
+  Langfuse. Spans carry GenAI attributes (`gen_ai.request.model`, `gen_ai.usage.*`)
+  and Langfuse attributes (session = case, observation types `chain`, `agent`,
+  `generation`). Prompt and completion text are deliberately not exported.
+
+## Policy versions
+
+Each policy file carries `version` and `effective_date`; ingesting a new version keeps
+the old one. Retrieval picks, per policy, the latest version effective on or before
+the case's application date, so a case is always judged by the rules in force when the
+customer applied, and replays of old cases stay reproducible.

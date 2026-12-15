@@ -6,8 +6,9 @@ the relevant bank policy and cites it, proposes actions, and waits for a person 
 approve them. Every stage is measured against a golden dataset, so model and prompt
 changes are judged by numbers, not impressions.
 
-> Status: **MVP.** Five cooperating agents, the reviewer web app and the Evaluation
-> Studio run end to end on free local models. See [Roadmap](#roadmap).
+> Status: **Phase 2.** Five cooperating agents handle four case types end to end, with
+> the reviewer web app, the Evaluation Studio, a background worker and Langfuse
+> tracing, all on free local models. See [Roadmap](#roadmap).
 > All customers, documents and policies in this repository are synthetic.
 
 ## Why this project
@@ -63,10 +64,10 @@ metrics per agent, which agent caused each failure, side-by-side comparison, rep
 
 | # | Case type | Phase |
 |---|---|---|
-| 1 | Identity mismatch between ID document, application and CRM | MVP |
-| 2 | Expired or missing document | MVP |
-| 3 | Sanctions or PEP screening hit (never auto-cleared) | Phase 2 |
-| 4 | Source of funds or income inconsistency | Phase 2 |
+| 1 | Identity mismatch between ID document, application and CRM | MVP (done) |
+| 2 | Expired or missing document | MVP (done) |
+| 3 | Sanctions or PEP screening hit (never auto-cleared) | Phase 2 (done) |
+| 4 | Source of funds or income inconsistency | Phase 2 (done) |
 | 5 | Business onboarding and beneficial ownership | Phase 3 |
 
 ## Architecture
@@ -105,18 +106,24 @@ and the decision records in [docs/adr](docs/adr).
   PII replaced with placeholders.
 - **Prompt injection in documents is treated as data**, flagged as a finding and
   escalated.
+- **Every applicant is screened** against sanctions and PEP lists. A match is never
+  cleared automatically, the customer is never contacted while it is open (tipping
+  off), and a screening outage escalates rather than passes.
+- **Cases are judged by the policy in force** on the application date: retrieval only
+  searches the policy versions effective then.
 - **Append-only audit log** enforced by a database trigger.
 
 ## Results
 
-Offline, rules-only configuration on golden set v1 (43 cases), as run in CI:
+Offline, rules-only configuration on golden set v2 (59 cases across four case types),
+as run in CI:
 
 | Check | Result |
 |---|---|
 | Case pass rate, decision accuracy, discrepancy recall | 100% |
-| Policy retrieval recall at 5 / MRR | 97% / 0.88 |
+| Policy retrieval recall at 5 / MRR | 98% / 0.91 |
 | Forbidden tool calls | 0 |
-| Critic fault injection (9 fault types, 216 faults) | 100% caught, 0 false positives |
+| Critic fault injection (10 fault types, 286 faults) | 100% caught, 0 false positives |
 | Text-to-SQL: 15 questions, 8 attack queries | 100% correct, 100% of attacks blocked |
 
 Run the same suite against Ollama, OpenAI or Claude from the Evaluation Studio or with
@@ -148,7 +155,8 @@ tracks tokens, cost and latency per stage, and stops a run when it hits its budg
 | Retrieval | Postgres full-text, pgvector, reciprocal rank fusion, bge reranker |
 | Database and storage | PostgreSQL, MinIO locally, S3 in the cloud |
 | Evaluation | pytest and a custom evaluation framework |
-| Observability | OpenTelemetry, Langfuse in Phase 2 |
+| Background work | Celery workers on Redis |
+| Observability | OpenTelemetry, Langfuse |
 | DevOps | Docker Compose, GitHub Actions, Terraform for optional AWS |
 
 ## Getting started
@@ -181,13 +189,18 @@ To run natively instead: `make infra`, `make migrate`, `make seed`, `make dev-ba
 and `make dev-frontend`. Check the model setup with `make llm-check`, and run every
 offline evaluation with `make eval-all`.
 
+**Tracing.** Create a free project at [Langfuse](https://langfuse.com), then set
+`LANGFUSE_SECRET_KEY` and `LANGFUSE_PROJECT_ID` in `.env` (and `LANGFUSE_HOST` for the
+US region or a self-hosted server). Each investigation appears as a trace grouped by
+case, with one observation per agent step and one generation per model call.
+
 ## Roadmap
 
 | Phase | Scope |
 |---|---|
 | 0. Foundations (done) | Repository, Docker Compose, provider layer, database schema, audit log, evaluation framework, CI |
 | 1. MVP (done) | Case types 1 and 2 end to end, five agents with supervisor and critic, reviewer app, Evaluation Studio, golden set of 43 cases, CI evaluation gate |
-| 2. Depth | Sanctions and PEP, source of funds, Langfuse, Celery workers, first cloud deployment |
+| 2. Depth (done) | Sanctions and PEP, source of funds, golden set v2, Langfuse, Celery workers, policy versions |
 | 3. Polish | Business onboarding and beneficial ownership, optional Terraform for AWS, demo video |
 
 ## Repository layout
