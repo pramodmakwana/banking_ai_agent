@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local development defaults"
+regexes = ['''minioadmin''', '''bank:bank@''']

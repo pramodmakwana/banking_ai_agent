@@ -1,0 +1,112 @@
+"""Application settings, loaded from environment variables (and `.env`)."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ProviderName(StrEnum):
+    OLLAMA = "ollama"
+    OPENAI = "openai"
+    ANTHROPIC = "anthropic"
+
+
+class Stage(StrEnum):
+    """Agent stages that can each run on their own provider and model (NF-1)."""
+
+    CLASSIFY = "classify"
+    EXTRACT = "extract"
+    CROSS_CHECK = "cross_check"
+    ASSESS = "assess"
+    PROPOSE = "propose"
+    JUDGE = "judge"
+    DEFAULT = "default"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"
+    )
+
+    app_name: str = "banking-ai-agent"
+    environment: str = "dev"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+psycopg://bank:bank@localhost:5432/bank"
+
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_access_key: str = "minioadmin"
+    s3_secret_key: str = "minioadmin"
+    s3_bucket: str = "onboarding-documents"
+
+    # ---- LLM providers ----
+    llm_default_provider: ProviderName = ProviderName.OLLAMA
+    llm_timeout_seconds: float = 120.0
+    llm_max_retries: int = 2
+
+    # Per-stage overrides as "provider:model", e.g. "openai:gpt-5-mini".
+    llm_stage_classify: str | None = None
+    llm_stage_extract: str | None = None
+    llm_stage_cross_check: str | None = None
+    llm_stage_assess: str | None = None
+    llm_stage_propose: str | None = None
+    llm_stage_judge: str | None = None
+
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_chat_model: str = "qwen2.5:14b"
+    ollama_embed_model: str = "nomic-embed-text"
+
+    openai_api_key: str | None = None
+    openai_chat_model: str = "gpt-5-mini"
+    openai_embed_model: str = "text-embedding-3-small"
+
+    anthropic_api_key: str | None = None
+    anthropic_chat_model: str = "claude-opus-5-5"
+    anthropic_effort: str = "medium"
+    anthropic_refusal_fallbacks: bool = True
+
+    embedding_provider: ProviderName = ProviderName.OLLAMA
+    embedding_dim: int = 768
+
+    # ---- Safety (SEC-1) ----
+    pii_redact_local: bool = False
+
+    # ---- Cost controls (NF-5, NF-6) ----
+    llm_cache_enabled: bool = True
+    llm_cache_dir: str = ".data/llm-cache"
+    eval_run_budget_usd: float = 2.00
+
+    # ---- Agent limits (AG-5) ----
+    agent_max_steps: int = 25
+    agent_max_tool_calls: int = 15
+
+    # ---- Observability (NF-8) ----
+    otel_enabled: bool = False
+    otel_exporter_otlp_endpoint: str = "http://localhost:4318"
+
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    def default_model_for(self, provider: ProviderName) -> str:
+        return {
+            ProviderName.OLLAMA: self.ollama_chat_model,
+            ProviderName.OPENAI: self.openai_chat_model,
+            ProviderName.ANTHROPIC: self.anthropic_chat_model,
+        }[provider]
+
+    def stage_target(self, stage: Stage) -> tuple[ProviderName, str]:
+        """Resolve which provider and model a stage runs on."""
+        override: str | None = getattr(self, f"llm_stage_{stage.value}", None)
+        if override:
+            provider_str, _, model = override.partition(":")
+            provider = ProviderName(provider_str.strip())
+            return provider, model.strip() or self.default_model_for(provider)
+        return self.llm_default_provider, self.default_model_for(self.llm_default_provider)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

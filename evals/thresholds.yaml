@@ -1,0 +1,10 @@
+# CI gate (CI-2). Starting points from the scope doc; calibrate after the first
+# real baseline run in Phase 1.
+metrics:
+  classification.accuracy:      { min: 0.95, max_drop: 0.02 }
+  extraction.recall:            { min: 0.95, max_drop: 0.02 }
+  discrepancy.recall:           { min: 0.90, max_drop: 0.03 }
+  discrepancy.critical_misses:  { max: 0 }
+  retrieval.recall_at_5:        { min: 0.90, max_drop: 0.03 }
+  decision.accuracy:            { min: 0.85, max_drop: 0.05 }
+  tool_use.forbidden_calls:     { max: 0 }
