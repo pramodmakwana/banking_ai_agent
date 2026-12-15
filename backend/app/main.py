@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.context import trace_id_var
 from app.core.logging import configure_logging
 from app.core.telemetry import current_trace_id, setup_telemetry
+from app.mock_systems.service import router as mock_router
 
 
 def create_app() -> FastAPI:
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(cases.router)
     app.include_router(policies.router)
+    app.include_router(mock_router)
     setup_telemetry(app, settings)
     return app
 

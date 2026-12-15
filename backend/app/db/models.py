@@ -348,3 +348,67 @@ class EvalCaseResult(Base):
     latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
 
     __table_args__ = (UniqueConstraint("eval_run_id", "case_key"),)
+
+
+# ---------- case management ----------
+
+
+class CaseNote(Base):
+    __tablename__ = "case_notes"
+    id: Mapped[uuid.UUID] = _uuid()
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cases.id", ondelete="CASCADE"), index=True
+    )
+    author: Mapped[str] = mapped_column(String(128))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# ---------- mock enterprise systems (AX-1, AX-2) ----------
+# Simplified stand-ins for a CRM, core banking and a document-request service.
+
+
+class MockCrmCustomer(TimestampMixin, Base):
+    __tablename__ = "mock_crm_customers"
+    customer_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    full_name: Mapped[str] = mapped_column(String(255))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    address: Mapped[str | None] = mapped_column(Text)
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(64))
+    kyc_status: Mapped[str] = mapped_column(String(32), default="pending")
+    segment: Mapped[str] = mapped_column(String(32), default="retail")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class MockCoreAccount(Base):
+    __tablename__ = "mock_core_accounts"
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(String(64), index=True)
+    product: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32))  # pending_kyc | active | blocked | closed
+    opened_at: Mapped[date | None] = mapped_column(Date)
+
+
+class MockDocumentRequest(Base):
+    __tablename__ = "mock_document_requests"
+    request_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    customer_id: Mapped[str] = mapped_column(String(64), index=True)
+    case_reference: Mapped[str | None] = mapped_column(String(64))
+    items: Mapped[list[str]] = mapped_column(JSONB)
+    message: Mapped[str] = mapped_column(Text)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(32), default="sent")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IdempotencyRecord(Base):
+    """Stored responses for write calls keyed by idempotency key (AX-5)."""
+
+    __tablename__ = "idempotency_keys"
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    operation: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    status_code: Mapped[int] = mapped_column(Integer)
+    response: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

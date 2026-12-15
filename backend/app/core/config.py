@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     rag_candidates: int = 25
     rag_min_similarity: float = 0.5
 
+    # ---- Mock enterprise systems (AX-1, AX-6) ----
+    mock_systems_url: str = "http://localhost:8000/mock"
+    mock_failure_rate: float = 0.0  # share of calls that fail with 503 or a timeout
+    mock_latency_ms: int = 0
+    tool_timeout_seconds: float = 10.0
+
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
 
