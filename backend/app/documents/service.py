@@ -106,7 +106,11 @@ def ingest_upload(
             "method": analysis.method,
             "text_source": text_source,
             "warnings": analysis.warnings
-            + ([] if text_source != "none" else ["no readable text: scan too poor or OCR unavailable"]),
+            + (
+                []
+                if text_source != "none"
+                else ["no readable text: scan too poor or OCR unavailable"]
+            ),
             "fields": {k: f.model_dump() for k, f in analysis.fields.items()},
             "pages": pages,
         },

@@ -134,7 +134,11 @@ class LLMClient:
         provider_name, model = self.target(stage)
         provider = self.provider(provider_name)
         redact = vault is not None and (provider.external or self.settings.pii_redact_local)
-        if provider.external and any(m.images for m in messages) and not self.settings.allow_external_vision:
+        if (
+            provider.external
+            and any(m.images for m in messages)
+            and not self.settings.allow_external_vision
+        ):
             raise ExternalImageBlocked(
                 f"images may not be sent to {provider_name} (ALLOW_EXTERNAL_VISION is off)"
             )

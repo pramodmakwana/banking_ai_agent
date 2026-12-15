@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import current_user
-from app.api.routes import auth, cases, documents, health, policies, review, runs
+from app.api.routes import agents, auth, cases, documents, evals, health, policies, review, runs
 from app.core.config import get_settings
 from app.core.context import trace_id_var
 from app.core.logging import configure_logging
@@ -53,6 +53,8 @@ def create_app() -> FastAPI:
     app.include_router(documents.public_router)
     app.include_router(runs.router)
     app.include_router(review.router)
+    app.include_router(evals.router)
+    app.include_router(agents.router)
     app.include_router(mock_router)
     setup_telemetry(app, settings)
     return app

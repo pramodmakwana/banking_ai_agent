@@ -31,7 +31,10 @@ class OpenAIProvider(LLMProvider):
             elif msg.role == Role.USER:
                 if msg.images:
                     parts: list[dict[str, Any]] = [
-                        {"type": "input_image", "image_url": f"data:{i.media_type};base64,{i.data_b64}"}
+                        {
+                            "type": "input_image",
+                            "image_url": f"data:{i.media_type};base64,{i.data_b64}",
+                        }
                         for i in msg.images
                     ]
                     parts.append({"type": "input_text", "text": msg.content})

@@ -60,7 +60,11 @@ class AnthropicProvider(LLMProvider):
                     blocks_in: list[dict[str, Any]] = [
                         {
                             "type": "image",
-                            "source": {"type": "base64", "media_type": i.media_type, "data": i.data_b64},
+                            "source": {
+                                "type": "base64",
+                                "media_type": i.media_type,
+                                "data": i.data_b64,
+                            },
                         }
                         for i in msg.images
                     ]
