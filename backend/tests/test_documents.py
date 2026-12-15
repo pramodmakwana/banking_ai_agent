@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from app.core.config import Settings, Stage
 from app.documents.extract import pdf_pages
 from app.documents.generator import make_mrz, render_pdf
@@ -113,3 +115,77 @@ def test_llm_failure_falls_back_to_rules(settings: Settings) -> None:
     )
     result = analyze(pages, method="llm", llm=llm)
     assert result.method == "rules_fallback" and result.values()["full_name"] == "Elena Varga"
+
+
+# ---------------- vision and OCR (DI-2) ----------------
+
+
+def _passport_png() -> bytes:
+    from app.documents.extract import pdf_page_images
+    from app.documents.generator import render_pdf
+    from app.documents.schemas import DocType
+
+    pdf = render_pdf(
+        DocType.PASSPORT,
+        {
+            "full_name": "Ada Quillfeather",
+            "date_of_birth": "1991-05-04",
+            "document_number": "FP4000001",
+            "nationality": "Fictland",
+            "issue_date": "2022-01-10",
+            "expiry_date": "2032-01-09",
+            "issuer": "Fictland Passport Office",
+        },
+        None,
+    )
+    return pdf_page_images(pdf, max_pages=1)[0]
+
+
+def test_vision_transcribes_images_first() -> None:
+    from app.core.config import Settings, Stage
+    from app.documents.extract import document_text
+    from app.llm.client import LLMClient
+    from app.llm.providers.fake import FakeProvider
+    from app.llm.types import ChatResponse
+
+    seen: list[ChatRequest] = []
+
+    def handler(req: ChatRequest) -> ChatResponse:
+        seen.append(req)
+        return ChatResponse(provider="ollama", model=req.model, text="PASSPORT\nSurname QUILLFEATHER\nDocument number FP4000001")
+
+    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"ollama": FakeProvider(name="ollama", handler=handler)}, stage_targets={Stage.VISION: ("ollama", "qwen2.5vl:7b")})  # type: ignore[call-arg]
+    pages, source = document_text(_passport_png(), "image/png", llm=llm, use_vision=True)
+    assert source == "vision" and "FP4000001" in pages[0]
+    assert seen[0].messages[0].images and seen[0].model == "qwen2.5vl:7b"
+
+
+def test_ocr_fallback_when_vision_fails() -> None:
+    import shutil
+
+    from app.core.config import Settings, Stage
+    from app.documents.extract import document_text
+    from app.llm.client import LLMClient
+    from app.llm.providers.fake import FakeProvider
+
+    if shutil.which("tesseract") is None:
+        pytest.skip("tesseract not installed")
+
+    def broken(req: ChatRequest) -> ChatResponse:
+        raise RuntimeError("vision model not pulled")
+
+    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"ollama": FakeProvider(name="ollama", handler=broken)}, stage_targets={Stage.VISION: ("ollama", "m")})  # type: ignore[call-arg]
+    pages, source = document_text(_passport_png(), "image/png", llm=llm, use_vision=True)
+    assert source == "ocr"
+    assert "passport" in pages[0].lower()
+
+
+def test_images_never_go_to_hosted_models_by_default() -> None:
+    from app.core.config import Settings, Stage
+    from app.llm.client import ExternalImageBlocked, LLMClient
+    from app.llm.providers.fake import FakeProvider
+    from app.llm.types import ChatMessage, ImageInput
+
+    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"openai": FakeProvider(name="openai", external=True)}, stage_targets={Stage.VISION: ("openai", "m")})  # type: ignore[call-arg]
+    with pytest.raises(ExternalImageBlocked):
+        llm.chat(Stage.VISION, [ChatMessage.user("read", images=[ImageInput(media_type="image/png", data_b64="AA==")])])

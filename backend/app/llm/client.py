@@ -50,6 +50,10 @@ T = TypeVar("T", bound=BaseModel)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
 
 
+class ExternalImageBlocked(RuntimeError):
+    """Images cannot be redacted, so they stay local unless explicitly allowed (SEC-1)."""
+
+
 class StructuredOutputError(RuntimeError):
     """The model failed to produce valid structured output after the repair retry."""
 
@@ -130,6 +134,10 @@ class LLMClient:
         provider_name, model = self.target(stage)
         provider = self.provider(provider_name)
         redact = vault is not None and (provider.external or self.settings.pii_redact_local)
+        if provider.external and any(m.images for m in messages) and not self.settings.allow_external_vision:
+            raise ExternalImageBlocked(
+                f"images may not be sent to {provider_name} (ALLOW_EXTERNAL_VISION is off)"
+            )
 
         if redact:
             assert vault is not None

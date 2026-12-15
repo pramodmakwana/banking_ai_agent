@@ -24,6 +24,7 @@ class Stage(StrEnum):
     ASSESS = "assess"
     PROPOSE = "propose"
     JUDGE = "judge"
+    VISION = "vision"
     DEFAULT = "default"
 
 
@@ -60,10 +61,18 @@ class Settings(BaseSettings):
     llm_stage_assess: str | None = None
     llm_stage_propose: str | None = None
     llm_stage_judge: str | None = None
+    llm_stage_vision: str | None = None
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen2.5:14b"
     ollama_embed_model: str = "nomic-embed-text"
+    ollama_vision_model: str = "qwen2.5vl:7b"  # or llama3.2-vision
+
+    # ---- Vision (DI-2) ----
+    # Scans and photos go to a vision model first; Tesseract OCR is the fallback.
+    vision_enabled: bool = True
+    # Images cannot be redacted, so sending them to a hosted model is opt-in (SEC-1).
+    allow_external_vision: bool = False
 
     openai_api_key: str | None = None
     openai_chat_model: str = "gpt-5-mini"
@@ -133,7 +142,11 @@ class Settings(BaseSettings):
         if override:
             provider_str, _, model = override.partition(":")
             provider = ProviderName(provider_str.strip())
+            if not model.strip() and stage == Stage.VISION and provider == ProviderName.OLLAMA:
+                return provider, self.ollama_vision_model
             return provider, model.strip() or self.default_model_for(provider)
+        if stage == Stage.VISION and self.llm_default_provider == ProviderName.OLLAMA:
+            return ProviderName.OLLAMA, self.ollama_vision_model
         return self.llm_default_provider, self.default_model_for(self.llm_default_provider)
 
 

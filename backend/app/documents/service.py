@@ -86,7 +86,10 @@ def ingest_upload(
     key = f"cases/{case.id}/{uuid.uuid4().hex}-{filename}"
     (storage or get_storage()).put(key, data, mime_type)
 
-    pages = extract.document_text(data, mime_type)
+    from app.core.config import get_settings
+
+    use_vision = method == "llm" and get_settings().vision_enabled
+    pages, text_source = extract.document_text(data, mime_type, llm=llm, use_vision=use_vision)
     analysis = analyze(
         pages, method=method, llm=llm, application_date=case.application_date, vault=vault
     )
@@ -101,7 +104,9 @@ def ingest_upload(
         classification_confidence=analysis.classification.confidence,
         extracted_fields={
             "method": analysis.method,
-            "warnings": analysis.warnings,
+            "text_source": text_source,
+            "warnings": analysis.warnings
+            + ([] if text_source != "none" else ["no readable text: scan too poor or OCR unavailable"]),
             "fields": {k: f.model_dump() for k, f in analysis.fields.items()},
             "pages": pages,
         },
@@ -118,6 +123,7 @@ def ingest_upload(
             "document_id": str(doc.id),
             "doc_type": doc.doc_type,
             "method": analysis.method,
+            "text_source": text_source,
             "failed_rules": [v.rule for v in analysis.validation if not v.passed],
             "warnings": len(analysis.warnings),
         },

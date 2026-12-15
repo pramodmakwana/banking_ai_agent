@@ -29,7 +29,15 @@ class OpenAIProvider(LLMProvider):
             if msg.role == Role.SYSTEM:
                 instructions.append(msg.content)
             elif msg.role == Role.USER:
-                items.append({"role": "user", "content": msg.content})
+                if msg.images:
+                    parts: list[dict[str, Any]] = [
+                        {"type": "input_image", "image_url": f"data:{i.media_type};base64,{i.data_b64}"}
+                        for i in msg.images
+                    ]
+                    parts.append({"type": "input_text", "text": msg.content})
+                    items.append({"role": "user", "content": parts})
+                else:
+                    items.append({"role": "user", "content": msg.content})
             elif msg.role == Role.ASSISTANT:
                 if msg.provider_raw_source == self.name and msg.provider_raw is not None:
                     # Replay output items (reasoning + function calls) unchanged.
