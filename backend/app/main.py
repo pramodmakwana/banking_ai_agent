@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import cases, health, policies
+from app.api.routes import cases, documents, health, policies
 from app.core.config import get_settings
 from app.core.context import trace_id_var
 from app.core.logging import configure_logging
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(cases.router)
     app.include_router(policies.router)
+    app.include_router(documents.router)
     app.include_router(mock_router)
     setup_telemetry(app, settings)
     return app

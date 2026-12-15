@@ -38,6 +38,11 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://bank:bank@localhost:5432/bank"
 
+    storage_backend: str = "local"  # local | s3 (MinIO locally, AWS S3 in the cloud)
+    local_storage_dir: str = ".data/documents"
+    max_upload_bytes: int = 10 * 1024 * 1024  # DI-1
+    document_method: str = "llm"  # llm | rules
+
     s3_endpoint_url: str = "http://localhost:9000"
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
