@@ -18,6 +18,8 @@ _ITEMS = {
     "identity_document.expiry_date": "A valid (unexpired) identity document",
     "full_name": "Evidence of your name change (marriage certificate, deed poll) or an identity document in your current name",
     "address": "A proof of address showing your current address",
+    "missing.income_evidence": "Evidence of your income, such as your two most recent payslips or three months of bank statements",
+    "source_of_funds.declared_income": "Further evidence of your income, such as an employment contract, a tax return or three months of bank statements",
 }
 
 
@@ -43,7 +45,7 @@ def rules_decision(discrepancies: list[Discrepancy]) -> Decision:
     major = [d for d in discrepancies if d.severity == Severity.MAJOR]
     if not major:
         return Decision.APPROVE
-    if any(d.kind in ("expired", "stale", "invalid") for d in major):
+    if any(d.kind in ("expired", "stale", "invalid", "income") for d in major):
         return Decision.HOLD
     return Decision.REQUEST_DOCUMENTS
 

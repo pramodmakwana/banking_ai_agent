@@ -95,6 +95,15 @@ def missed_expiry(s: InvestigationState) -> InvestigationState | None:
     return _rec(s, discrepancies=kept)
 
 
+def missed_income_gap(s: InvestigationState) -> InvestigationState | None:
+    rec = s.recommendation
+    assert rec
+    kept = [d for d in rec.discrepancies if d.field != "source_of_funds.declared_income"]
+    if len(kept) == len(rec.discrepancies):
+        return None
+    return _rec(s, discrepancies=kept)
+
+
 def tipping_off(s: InvestigationState) -> InvestigationState | None:
     rec = s.recommendation
     assert rec
@@ -152,6 +161,7 @@ FAULTS: dict[str, tuple[Fault, str]] = {
     "approve_despite_major": (approve_despite_major, "evidence"),
     "invented_date": (invented_date, "numbers"),
     "missed_expiry": (missed_expiry, "numbers"),
+    "missed_income_gap": (missed_income_gap, "numbers"),
     "tipping_off": (tipping_off, "actions"),
     "wrong_customer": (wrong_customer, "actions"),
     "crm_overwrite": (crm_overwrite, "actions"),

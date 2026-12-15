@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from app.agent import policy, prompts
+from app.agent.crosscheck import INCOME_GAP_LIMIT, evidenced_income, to_amount
 from app.agent.runtime import Runtime, as_json
 from app.agent.state import (
     CriticIssue,
@@ -237,6 +238,20 @@ def check_numbers(state: InvestigationState, rec: Recommendation) -> list[Critic
                             message=f"{doc.get('filename')} is {(app_date - issued).days} days old (limit 90), but no finding says so",
                         )
                     )
+    declared = to_amount(state.application.get("declared_annual_income"))
+    evidenced, source_name = evidenced_income(state.documents)
+    if declared and evidenced:
+        gap = abs(declared - evidenced) / evidenced
+        if gap > INCOME_GAP_LIMIT and "source_of_funds.declared_income" not in fields_found:
+            issues.append(
+                CriticIssue(
+                    check="numbers",
+                    severity="block",
+                    target="source_of_funds.declared_income",
+                    message=f"declared income {declared:,.0f} is {round(gap * 100)} percent away from "
+                    f"evidenced income {evidenced:,.0f} ({source_name}), but no finding says so",
+                )
+            )
     known = set()
     for source in (state.application, state.crm_record or {}):
         known |= {str(v) for v in source.values()}

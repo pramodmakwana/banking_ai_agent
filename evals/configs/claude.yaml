@@ -1,7 +1,7 @@
 # Claude on every stage. Needs ANTHROPIC_API_KEY. Set a budget you are happy to spend.
 name: claude
 system: agent
-dataset_version: v1
+dataset_version: v2
 thresholds: thresholds.yaml
 budget_usd: 2.0
 agent: {extraction_method: llm, assess_method: llm, propose_method: llm}

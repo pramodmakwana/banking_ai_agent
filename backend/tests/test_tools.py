@@ -183,6 +183,9 @@ def test_sanctions_screening_weak_and_strong(app_client: TestClient) -> None:
     assert strong["hits"][0]["strength"] == "strong"
     clean = app_client.get("/sanctions/screen", params={"full_name": "Ada Quillfeather"}).json()
     assert clean["hits"] == []
+    # A shared surname alone is not a match ("Rafe Hale" is a PEP alias).
+    surname = app_client.get("/sanctions/screen", params={"full_name": "Bram Hale"}).json()
+    assert surname["hits"] == []
 
 
 def test_mcp_server_lists_every_tool() -> None:

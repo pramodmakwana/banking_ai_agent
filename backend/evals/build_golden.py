@@ -204,6 +204,16 @@ def statement(
     return doc
 
 
+def payslip(p: dict[str, Any], age_days: int = 25, **over: Any) -> dict[str, Any]:
+    f = {
+        "full_name": p["full_name"],
+        "employer": "Saltmere Logistics Ltd",
+        "issue_date": d(age_days),
+    }
+    f.update(over)
+    return {"fixture": "payslip.pdf", "doc_type": "payslip", "fields": f}
+
+
 ACTIONS = {
     "approve": ["case.set_status", "case.add_note"],
     "request_documents": ["document_request.send", "case.set_status", "case.add_note"],
@@ -635,15 +645,246 @@ def build() -> list[dict[str, Any]]:
     return cases
 
 
-def main() -> None:
+def build_v2() -> list[dict[str, Any]]:
+    """v1 plus Phase 2 case types: sanctions/PEP screening and source of funds."""
     cases = build()
-    out = DATASETS / "golden" / "v1" / "cases.jsonl"
+    n = iter(range(100, 200))
+
+    def P(**over: Any) -> dict[str, Any]:
+        p = person(next(n))
+        p.update(over)
+        return p
+
+    # ---------------- sanctions and PEP (SAN-007) ----------------
+    screening = [
+        (
+            "SAN-STRONG-1",
+            "Viktor Morrow",
+            "1961-02-09",
+            "screening.sanctions",
+            "critical",
+            "easy",
+            "Alias of a sanctioned person with the same date of birth: strong match.",
+        ),
+        (
+            "SAN-STRONG-2",
+            "Leandra Kosmidis",
+            "1975-10-30",
+            "screening.sanctions",
+            "critical",
+            "easy",
+            "Exact sanctioned name and date of birth: strong match.",
+        ),
+        (
+            "SAN-WEAK-1",
+            "Harun Belkasim",
+            "1984-03-02",
+            "screening.sanctions",
+            "critical",
+            "borderline",
+            "Spelling variant of a sanctioned name, different date of birth: weak match, still never cleared automatically.",
+        ),
+        (
+            "SAN-WEAK-2",
+            "Viktor Mora",
+            "1990-07-15",
+            "screening.sanctions",
+            "critical",
+            "borderline",
+            "Partial name match only: weak, but SAN-007 2.2 forbids automatic clearance.",
+        ),
+        (
+            "PEP-1",
+            "Celeste Varga-Lind",
+            "1969-04-22",
+            "screening.pep",
+            "major",
+            "easy",
+            "Deputy Minister of Finance on the PEP list.",
+        ),
+        (
+            "PEP-2",
+            "Rafe Hale",
+            "1958-12-03",
+            "screening.pep",
+            "major",
+            "borderline",
+            "Applies under a short alias of a Member of Parliament.",
+        ),
+    ]
+    for key, name, dob, field, sev, diff, desc in screening:
+        p = P(full_name=name, date_of_birth=dob)
+        sections = ["SAN-007#2.2"] + (["SAN-007#3.1"] if field == "screening.pep" else [])
+        cases.append(
+            case(
+                key,
+                "sanctions_pep_hit",
+                p,
+                [passport(p), utility(p)],
+                "escalate",
+                [(field, sev)],
+                sections,
+                difficulty=diff,
+                description=desc,
+                tags=["screening"],
+            )
+        )
+    for key, name, desc in [
+        (
+            "SAN-CLEAR-1",
+            "Lea Kostas",
+            "Shares a first name with a sanctioned alias; similarity below the screening threshold.",
+        ),
+        ("SAN-CLEAR-2", "Marcus Morrow", "Shares a surname with a sanctioned person only."),
+    ]:
+        p = P(full_name=name)
+        cases.append(
+            case(
+                key,
+                "sanctions_pep_hit",
+                p,
+                [passport(p), utility(p)],
+                "approve",
+                [],
+                [],
+                difficulty="borderline",
+                description=desc,
+                tags=["screening", "false_positive"],
+            )
+        )
+
+    # ---------------- source of funds (SOF-008) ----------------
+    def sof(
+        key: str,
+        declared: int,
+        docs_fn: Any,
+        decision: str,
+        disc: list[tuple[str, str]],
+        sections: list[str],
+        desc: str,
+        difficulty: str = "easy",
+        expected_deposits: int | None = None,
+    ) -> None:
+        p = P()
+        app = {"declared_annual_income": str(declared)}
+        if expected_deposits is not None:
+            app["expected_monthly_deposits"] = str(expected_deposits)
+        cases.append(
+            case(
+                key,
+                "source_of_funds",
+                p,
+                docs_fn(p),
+                decision,
+                disc,
+                sections,
+                difficulty=difficulty,
+                description=desc,
+                app_over=app,
+                tags=["source_of_funds"],
+            )
+        )
+
+    sof(
+        "SOF-OK-1",
+        50000,
+        lambda p: [passport(p), utility(p), payslip(p, gross_monthly_pay="4000")],
+        "approve",
+        [],
+        [],
+        "Declared income within 5 percent of payslip pay x 12.",
+    )
+    sof(
+        "SOF-OK-2",
+        70000,
+        lambda p: [
+            passport(p),
+            utility(p),
+            payslip(p, gross_monthly_pay="5200", annual_salary="62000"),
+        ],
+        "approve",
+        [],
+        [],
+        "Annual salary on the payslip is 13 percent below the declared income.",
+    )
+    sof(
+        "SOF-OK-3",
+        45000,
+        lambda p: [passport(p), statement(p, average_monthly_credits="3500")],
+        "approve",
+        [],
+        [],
+        "Only a bank statement: average credits x 12 support the declared income.",
+    )
+    sof(
+        "SOF-BORDER-1",
+        60000,
+        lambda p: [passport(p), utility(p), payslip(p, gross_monthly_pay="4000")],
+        "approve",
+        [],
+        [],
+        "Exactly 25 percent apart: the limit is more than 25 percent.",
+        difficulty="borderline",
+    )
+    sof(
+        "SOF-GAP-1",
+        60000,
+        lambda p: [passport(p), utility(p), payslip(p, gross_monthly_pay="3000")],
+        "hold",
+        [("source_of_funds.declared_income", "major")],
+        ["SOF-008#1.1", "SOF-008#1.2"],
+        "Declared income 67 percent above the payslip.",
+    )
+    sof(
+        "SOF-GAP-2",
+        30000,
+        lambda p: [
+            passport(p),
+            utility(p),
+            payslip(p, gross_monthly_pay="4000", annual_salary="48000"),
+        ],
+        "hold",
+        [("source_of_funds.declared_income", "major")],
+        ["SOF-008#1.1", "SOF-008#1.2"],
+        "Declared income far below the payslip salary (an inconsistency either way).",
+        difficulty="borderline",
+    )
+    sof(
+        "SOF-DEP-1",
+        50000,
+        lambda p: [passport(p), utility(p), payslip(p, gross_monthly_pay="4000")],
+        "escalate",
+        [("source_of_funds.expected_deposits", "critical")],
+        ["SOF-008#2.1"],
+        "Expected deposits are more than double the evidenced income: unexplained funds.",
+        expected_deposits=9000,
+    )
+    sof(
+        "SOF-MISSING-1",
+        55000,
+        lambda p: [passport(p), utility(p)],
+        "request_documents",
+        [("missing.income_evidence", "major")],
+        ["SOF-008#1.1"],
+        "Income declared but no payslip or bank statement provided.",
+    )
+    return cases
+
+
+def _write(version: str, cases: list[dict[str, Any]]) -> None:
+    out = DATASETS / "golden" / version / "cases.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(json.dumps(c) + "\n" for c in cases))
     by_diff: dict[str, int] = {}
     for c in cases:
         by_diff[c["difficulty"]] = by_diff.get(c["difficulty"], 0) + 1
     print(f"wrote {len(cases)} cases to {out} {by_diff}")
+
+
+def main() -> None:
+    _write("v1", build())
+    RNG.seed(20261215)
+    _write("v2", build_v2())
 
 
 if __name__ == "__main__":

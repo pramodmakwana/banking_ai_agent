@@ -4,7 +4,7 @@
 # corpus, so it catches regressions in everything except the model prompts.
 name: ci-rules
 system: agent
-dataset_version: v1
+dataset_version: v2
 thresholds: thresholds.yaml
 budget_usd: 0
 offline: true

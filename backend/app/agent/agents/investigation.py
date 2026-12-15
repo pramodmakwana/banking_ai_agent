@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.agent import policy, prompts
 from app.agent.crosscheck import cross_check as run_cross_check
+from app.agent.crosscheck import screening_findings
 from app.agent.runtime import Runtime, as_json
 from app.agent.state import (
     AnalyticsQuery,
@@ -37,11 +38,45 @@ from app.llm.types import ChatMessage
 
 def cross_check(rt: Runtime, state: InvestigationState) -> dict[str, Any]:
     app_date = date.fromisoformat(state.application_date) if state.application_date else None
-    return {
-        "discrepancies": run_cross_check(
-            state.application, state.documents, state.crm_record, app_date
-        )
-    }
+    found = run_cross_check(state.application, state.documents, state.crm_record, app_date)
+    update: dict[str, Any] = {}
+    found += screen(rt, state, update)
+    rank = {Severity.CRITICAL: 0, Severity.MAJOR: 1, Severity.MINOR: 2}
+    update["discrepancies"] = sorted(found, key=lambda d: (rank[d.severity], d.field))
+    update["tool_calls"] = state.tool_calls
+    return update
+
+
+def screen(rt: Runtime, state: InvestigationState, update: dict[str, Any]) -> list[Discrepancy]:
+    """Screen every applicant against the sanctions and PEP lists (SAN-007 1.1).
+
+    A failed screening is never treated as a clear result: it is recorded as an error
+    and the case escalates (AG-5).
+    """
+    name = state.application.get("full_name")
+    if not name or not state.config.screening_enabled:
+        return []
+    args: dict[str, Any] = {"full_name": name}
+    if dob := state.application.get("date_of_birth"):
+        args["date_of_birth"] = dob
+    if nat := state.application.get("nationality"):
+        args["nationality"] = nat
+    result = rt.tool(
+        state, "sanctions.screen", args, rationale="Mandatory screening of every applicant"
+    )
+    if result["status"] != "ok":
+        update["errors"] = [*state.errors, f"screening failed: {result.get('error')}"]
+        return [
+            Discrepancy(
+                field="screening.unavailable",
+                severity=Severity.CRITICAL,
+                kind="screening",
+                explanation="Sanctions and PEP screening could not be completed, so the applicant is not cleared.",
+                policy_hint="every applicant screened sanctions PEP before account opened",
+            )
+        ]
+    update["screening"] = result["output"]
+    return screening_findings(result["output"])
 
 
 # ---------------------------------------------------------------- analytics (text-to-SQL)

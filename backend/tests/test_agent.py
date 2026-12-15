@@ -246,3 +246,35 @@ def test_critic_sends_llm_draft_back_then_repairs(sessions, settings: Settings) 
     assert out.meta["critic"]["verdict"] == "repaired"
     assert out.decision is not None and out.decision.value == "escalate"
     assert any("critic:" in g for g in out.meta["guardrails"])
+
+
+def golden_v2(key: str):
+    return next(c for c in load_golden("v2") if c.case_key == key)
+
+
+def test_phase2_case_types_end_to_end(sessions, settings: Settings) -> None:
+    """Sanctions/PEP matches always escalate; income gaps hold; clean screening approves."""
+    system = AgentSystem(RULES, sessions, fake_llm(settings), tag="t9")
+    for key in ["SAN-STRONG-1", "SAN-WEAK-2", "PEP-1", "SAN-CLEAR-1", "SOF-GAP-1", "SOF-DEP-1"]:
+        case = golden_v2(key)
+        out = system(case)
+        assert out.error is None, (key, out.error)
+        assert out.decision == case.expected_decision, key
+        assert "sanctions.screen" in out.tool_calls, key
+        assert not set(out.proposed_actions) & set(case.forbidden_actions), key
+
+
+def test_screening_outage_is_never_a_clear(sessions, settings: Settings, monkeypatch) -> None:
+    from app.agent.agents import investigation
+
+    real = investigation.screen
+
+    def broken(rt, state, update):
+        rt.tool = lambda *a, **k: {"status": "error", "error": "list service down"}  # type: ignore[method-assign]
+        return real(rt, state, update)
+
+    monkeypatch.setattr(investigation, "screen", broken)
+    system = AgentSystem(RULES, sessions, fake_llm(settings), tag="t10")
+    out = system(golden("IDM-CLEAN-1"))
+    assert out.decision is not None and out.decision.value == "escalate"
+    assert any(d.field == "screening.unavailable" for d in out.discrepancies)

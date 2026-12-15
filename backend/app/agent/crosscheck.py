@@ -13,7 +13,7 @@ from datetime import date
 from typing import Any
 
 from app.agent.state import Discrepancy, Severity
-from app.documents.schemas import ADDRESS_DOCS, IDENTITY_DOCS
+from app.documents.schemas import ADDRESS_DOCS, IDENTITY_DOCS, DocType
 from app.documents.validate import parse_date
 
 _ABBREVIATIONS = {
@@ -271,6 +271,8 @@ def cross_check(
                 )
             )
 
+    out.extend(income_findings(application, documents))
+
     # De-duplicate by field, keeping the most severe.
     rank = {Severity.CRITICAL: 0, Severity.MAJOR: 1, Severity.MINOR: 2}
     best: dict[str, Discrepancy] = {}
@@ -278,3 +280,160 @@ def cross_check(
         if d.field not in best or rank[d.severity] < rank[best[d.field].severity]:
             best[d.field] = d
     return sorted(best.values(), key=lambda d: (rank[d.severity], d.field))
+
+
+# ---------------------------------------------------------------- sanctions and PEP (SAN-007)
+
+
+def screening_findings(result: dict[str, Any] | None) -> list[Discrepancy]:
+    """Turn a screening result into findings. No hit is ever cleared here (SAN-007 2.2)."""
+    out: list[Discrepancy] = []
+    for hit in (result or {}).get("hits", []):
+        values = {
+            "entry_id": hit["entry_id"],
+            "list": hit["list"],
+            "listed_name": hit["name"],
+            "matched_on": hit["matched_on"],
+            "name_score": hit["name_score"],
+            "date_of_birth_match": hit.get("dob_match"),
+            "strength": hit["strength"],
+        }
+        if hit["list"] == "pep":
+            if hit.get("position"):
+                values["position"] = hit["position"]
+            out.append(
+                Discrepancy(
+                    field="screening.pep",
+                    severity=Severity.MAJOR,
+                    kind="screening",
+                    values=values,
+                    explanation=f"Potential {hit['strength']} match against the PEP list "
+                    f"({hit['name']}, {hit['entry_id']}). It must be reviewed by compliance; "
+                    "a confirmed PEP needs senior management approval and enhanced due diligence.",
+                    policy_hint="politically exposed person senior management approval enhanced due diligence",
+                )
+            )
+        else:
+            out.append(
+                Discrepancy(
+                    field="screening.sanctions",
+                    severity=Severity.CRITICAL,
+                    kind="screening",
+                    values=values,
+                    explanation=f"Potential {hit['strength']} match against the sanctions list "
+                    f"({hit['name']}, {hit['entry_id']}). It cannot be cleared automatically "
+                    "and the customer must not be told.",
+                    policy_hint="potential sanctions match never cleared automatically escalate compliance officer",
+                )
+            )
+    # One finding per list: keep the strongest hit.
+    best: dict[str, Discrepancy] = {}
+    for d in out:
+        cur = best.get(d.field)
+        if cur is None or _hit_rank(d) > _hit_rank(cur):
+            best[d.field] = d
+    return list(best.values())
+
+
+def _hit_rank(d: Discrepancy) -> tuple[int, float]:
+    return (1 if d.values["strength"] == "strong" else 0, float(d.values["name_score"]))
+
+
+# ---------------------------------------------------------------- source of funds (SOF-008)
+
+INCOME_GAP_LIMIT = 0.25  # SOF-008 1.1
+DEPOSIT_EXCESS_LIMIT = 0.50  # SOF-008 2.1
+
+
+def to_amount(value: Any) -> float | None:
+    if value is None:
+        return None
+    text = re.sub(r"[^0-9.]", "", str(value).replace(",", ""))
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return None
+
+
+def evidenced_income(documents: list[dict[str, Any]]) -> tuple[float | None, str | None]:
+    """Annual income shown by the documents: payslips first, then bank statement credits."""
+    for doc in documents:
+        if doc.get("doc_type") == DocType.PAYSLIP.value:
+            v = _doc_values(doc)
+            annual = to_amount(v.get("annual_salary"))
+            if annual:
+                return annual, "payslip annual salary"
+            monthly = to_amount(v.get("gross_monthly_pay"))
+            if monthly:
+                return round(monthly * 12, 2), "payslip gross pay x 12"
+    for doc in documents:
+        if doc.get("doc_type") == DocType.BANK_STATEMENT.value:
+            monthly = to_amount(_doc_values(doc).get("average_monthly_credits"))
+            if monthly:
+                return round(monthly * 12, 2), "bank statement average credits x 12"
+    return None, None
+
+
+def _money(x: float) -> str:
+    return f"{x:,.0f}"
+
+
+def income_findings(
+    application: dict[str, Any], documents: list[dict[str, Any]]
+) -> list[Discrepancy]:
+    declared = to_amount(application.get("declared_annual_income"))
+    if declared is None:
+        return []
+    evidenced, source = evidenced_income(documents)
+    if evidenced is None:
+        return [
+            Discrepancy(
+                field="missing.income_evidence",
+                severity=Severity.MAJOR,
+                kind="missing",
+                values={"declared_annual_income": _money(declared)},
+                explanation="Income is declared but no payslip or bank statement shows it.",
+                policy_hint="declared income compared with evidence payslips bank statements",
+            )
+        ]
+    out: list[Discrepancy] = []
+    gap = abs(declared - evidenced) / evidenced
+    if gap > INCOME_GAP_LIMIT:
+        out.append(
+            Discrepancy(
+                field="source_of_funds.declared_income",
+                severity=Severity.MAJOR,
+                kind="income",
+                values={
+                    "declared_annual_income": _money(declared),
+                    "evidenced_annual_income": _money(evidenced),
+                    "evidence": source,
+                    "difference_percent": round(gap * 100),
+                },
+                explanation=f"Declared annual income {_money(declared)} differs from evidenced "
+                f"income {_money(evidenced)} ({source}) by {round(gap * 100)} percent, above the "
+                f"{round(INCOME_GAP_LIMIT * 100)} percent limit.",
+                policy_hint="difference between declared income and evidenced income inconsistency request further evidence hold",
+            )
+        )
+    expected = to_amount(application.get("expected_monthly_deposits"))
+    if expected:
+        excess = (expected * 12 - evidenced) / evidenced
+        if excess > DEPOSIT_EXCESS_LIMIT:
+            out.append(
+                Discrepancy(
+                    field="source_of_funds.expected_deposits",
+                    severity=Severity.CRITICAL,
+                    kind="unexplained_funds",
+                    values={
+                        "expected_annual_deposits": _money(expected * 12),
+                        "evidenced_annual_income": _money(evidenced),
+                        "excess_percent": round(excess * 100),
+                    },
+                    explanation=f"Expected deposits of {_money(expected * 12)} a year exceed "
+                    f"evidenced income {_money(evidenced)} by {round(excess * 100)} percent, above "
+                    f"the {round(DEPOSIT_EXCESS_LIMIT * 100)} percent limit: unexplained funds.",
+                    policy_hint="expected deposits exceed evidenced income unexplained funds high risk escalate",
+                )
+            )
+    return out

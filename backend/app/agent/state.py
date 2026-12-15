@@ -25,7 +25,7 @@ class Decision(StrEnum):
 class Discrepancy(BaseModel):
     field: str  # e.g. full_name, date_of_birth, proof_of_address.issue_date
     severity: Severity
-    kind: str  # mismatch | expired | stale | missing | invalid | screening | injection
+    kind: str  # mismatch | expired | stale | missing | invalid | screening | injection | income | unexplained_funds | fraud_signal
     values: dict[str, Any] = Field(default_factory=dict)  # source -> value
     explanation: str
     policy_hint: str | None = None  # query used to find the governing policy
@@ -98,6 +98,7 @@ class AgentConfig(BaseModel):
     analytics_method: str = "rules"  # llm (text-to-SQL) | rules (fixed, parameterised queries)
     critic_method: str = "rules"  # llm (judge checks citation support) | rules
     max_critic_retries: int = 2  # critic -> investigation loops before the critic repairs
+    screening_enabled: bool = True  # sanctions and PEP screening of every applicant (SAN-007)
     rag_use_vector: bool = True
     rag_k: int = 5
     rag_min_similarity: float = 0.5
@@ -121,6 +122,7 @@ class InvestigationState(BaseModel):
     customer_ref: str | None = None
     crm_record: dict[str, Any] | None = None
     core_status: dict[str, Any] | None = None
+    screening: dict[str, Any] | None = None  # sanctions and PEP screening result
     documents: list[dict[str, Any]] = Field(default_factory=list)
 
     discrepancies: list[Discrepancy] = Field(default_factory=list)

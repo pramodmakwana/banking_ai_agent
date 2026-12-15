@@ -195,6 +195,14 @@ export function NewCaseForm({ action }: { action: Action }) {
         Address
         <input name="address" className={input} />
       </label>
+      <label className="text-sm">
+        Declared annual income (source of funds cases)
+        <input name="declared_annual_income" inputMode="numeric" placeholder="50000" className={input} />
+      </label>
+      <label className="text-sm">
+        Expected monthly deposits
+        <input name="expected_monthly_deposits" inputMode="numeric" placeholder="4000" className={input} />
+      </label>
       <label className="text-sm sm:col-span-2">
         Documents (PDF, PNG or JPEG; synthetic data only)
         <input name="files" type="file" multiple accept="application/pdf,image/png,image/jpeg" className="mt-1 block text-sm" />

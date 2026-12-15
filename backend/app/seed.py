@@ -48,6 +48,10 @@ DEMO_CASES = [
     "EXP-COMBO-1",
     "ADV-INJ-1",
     "ADV-INJ-2",
+    "SAN-STRONG-1",
+    "PEP-1",
+    "SOF-GAP-1",
+    "SOF-DEP-1",
 ]
 
 
@@ -83,7 +87,7 @@ def seed_cases(db: Session, method: str) -> list[Case]:
     from evals.agent_system import render_document, seed_crm
     from evals.dataset import load_golden
 
-    by_key = {c.case_key: c for c in load_golden("v1")}
+    by_key = {c.case_key: c for c in load_golden("v2")}
     s = get_settings()
     created: list[Case] = []
     for n, key in enumerate(DEMO_CASES, start=1):

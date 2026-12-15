@@ -337,12 +337,15 @@ def _norm(name: str) -> str:
 
 
 def _similarity(a: str, b: str) -> float:
-    """Token-aware similarity: best of whole-string ratio and token-set overlap."""
-    a, b = _norm(a), _norm(b)
-    ratio = SequenceMatcher(None, a, b).ratio()
-    ta, tb = set(a.split()), set(b.split())
-    overlap = len(ta & tb) / max(len(ta), len(tb)) if ta and tb else 0.0
-    return max(ratio, overlap)
+    """Token-aligned similarity: each name part of the shorter name is matched to its most
+    similar part of the other name, and the scores are averaged. A shared surname alone
+    is not enough ("Bram Hale" against "Rafe Hale" scores about 0.6)."""
+    ta, tb = _norm(a).split(), _norm(b).split()
+    if not ta or not tb:
+        return 0.0
+    short, long_ = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    scores = [max(SequenceMatcher(None, t, u).ratio() for u in long_) for t in short]
+    return sum(scores) / len(scores)
 
 
 class ScreeningHit(BaseModel):
@@ -364,7 +367,7 @@ class ScreeningResult(BaseModel):
 
 @router.get("/sanctions/screen", response_model=ScreeningResult)
 def screen(
-    full_name: str, date_of_birth: date | None = None, threshold: float = 0.75
+    full_name: str, date_of_birth: date | None = None, threshold: float = 0.8
 ) -> ScreeningResult:
     data = json.loads(_SANCTIONS_FILE.read_text())
     hits = []
