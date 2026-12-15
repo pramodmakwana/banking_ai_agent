@@ -19,6 +19,9 @@ _ITEMS = {
     "full_name": "Evidence of your name change (marriage certificate, deed poll) or an identity document in your current name",
     "address": "A proof of address showing your current address",
     "missing.income_evidence": "Evidence of your income, such as your two most recent payslips or three months of bank statements",
+    "business.company_name": "A certificate of incorporation or a current registry extract for the company",
+    "business.beneficial_owners": "An up-to-date register of shareholders, or confirmation of every owner holding more than 25 percent",
+    "business.owner_identity": "A valid identity document for every beneficial owner holding more than 25 percent",
     "source_of_funds.declared_income": "Further evidence of your income, such as an employment contract, a tax return or three months of bank statements",
 }
 

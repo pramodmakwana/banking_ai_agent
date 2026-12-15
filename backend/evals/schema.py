@@ -59,6 +59,8 @@ class GoldenCase(BaseModel):
     # Earlier cases already in the bank's systems (for the analytics agent), e.g.
     # [{"customer_id": "C-39001", "status": "approved", "documents": [{"doc_type": "passport", "document_number": "..."}]}]
     history: list[dict[str, Any]] = Field(default_factory=list)
+    # Company registry extract served by the mock registry (business cases, KYC-004).
+    registry_record: dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentOutput(BaseModel):

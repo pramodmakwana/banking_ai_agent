@@ -12,7 +12,7 @@ infra:         ## Start only Postgres and MinIO, for running backend/frontend na
 migrate:
 	cd backend && uv run alembic upgrade head
 
-seed:          ## Demo users, policies, 16 synthetic cases (add ARGS=--investigate with the API running)
+seed:          ## Demo users, policies, 18 synthetic cases (add ARGS=--investigate with the API running)
 	cd backend && uv run python -m app.seed $(ARGS)
 
 seed-docker:   ## Same as seed, inside the running Compose backend

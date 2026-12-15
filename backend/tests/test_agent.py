@@ -278,3 +278,15 @@ def test_screening_outage_is_never_a_clear(sessions, settings: Settings, monkeyp
     out = system(golden("IDM-CLEAN-1"))
     assert out.decision is not None and out.decision.value == "escalate"
     assert any(d.field == "screening.unavailable" for d in out.discrepancies)
+
+
+def test_business_cases_end_to_end(sessions, settings: Settings) -> None:
+    system = AgentSystem(RULES, sessions, fake_llm(settings), tag="t11")
+    for key in ["UBO-CLEAN-1", "UBO-UNDECL-1", "UBO-SANCO-1", "UBO-NOREG-1"]:
+        case = next(c for c in load_golden("v3") if c.case_key == key)
+        out = system(case)
+        assert out.error is None, (key, out.error)
+        assert out.decision == case.expected_decision, key
+        assert sorted(d.field for d in out.discrepancies) == sorted(
+            d.field for d in case.expected_discrepancies
+        ), key

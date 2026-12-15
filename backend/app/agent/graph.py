@@ -408,6 +408,16 @@ class Investigator:
                 state, "core_banking.get_customer_status", {"customer_id": case.customer_ref}
             )
             update["core_status"] = core["output"] if core["status"] == "ok" else None
+        company_number = (case.application or {}).get("company_number")
+        if company_number:
+            reg = self.tool(state, "registry.get_company", {"company_number": company_number})
+            update["registry_record"] = reg["output"] if reg["status"] == "ok" else None
+            # Not found is a finding for the investigation (KYC-004), not a system error.
+            if reg["status"] != "ok" and "404" not in str(reg.get("error")):
+                update["errors"] = [
+                    *update.get("errors", state.errors),
+                    f"registry lookup: {reg.get('error')}",
+                ]
         update["tool_calls"] = state.tool_calls
         return update
 

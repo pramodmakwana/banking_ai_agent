@@ -46,7 +46,7 @@ WIPE = (
     "DELETE FROM reviewer_feedback; DELETE FROM proposed_actions; DELETE FROM tool_calls; "
     "DELETE FROM graph_checkpoints; DELETE FROM eval_case_results; DELETE FROM eval_runs; "
     "DELETE FROM agent_runs; DELETE FROM case_notes; DELETE FROM documents; DELETE FROM cases; "
-    "DELETE FROM mock_crm_customers; DELETE FROM mock_core_accounts; DELETE FROM idempotency_keys; "
+    "DELETE FROM mock_crm_customers; DELETE FROM mock_core_accounts; DELETE FROM mock_registry_companies; DELETE FROM idempotency_keys; "
     "DELETE FROM mock_document_requests; DELETE FROM users"
 )
 

@@ -52,6 +52,8 @@ DEMO_CASES = [
     "PEP-1",
     "SOF-GAP-1",
     "SOF-DEP-1",
+    "UBO-CLEAN-1",
+    "UBO-CORP-1",
 ]
 
 
@@ -84,10 +86,10 @@ def seed_policies(db: Session, use_llm: bool) -> dict[str, int]:
 
 
 def seed_cases(db: Session, method: str) -> list[Case]:
-    from evals.agent_system import render_document, seed_crm
+    from evals.agent_system import render_document, seed_crm, seed_registry
     from evals.dataset import load_golden
 
-    by_key = {c.case_key: c for c in load_golden("v2")}
+    by_key = {c.case_key: c for c in load_golden("v3")}
     s = get_settings()
     created: list[Case] = []
     for n, key in enumerate(DEMO_CASES, start=1):
@@ -96,6 +98,7 @@ def seed_cases(db: Session, method: str) -> list[Case]:
         if db.scalar(select(Case).where(Case.reference == reference)):
             continue
         seed_crm(db, golden.crm_record)
+        seed_registry(db, golden.registry_record)
         cid = golden.crm_record.get("customer_id")
         if cid and not db.get(MockCoreAccount, f"A-{cid}"):
             db.add(

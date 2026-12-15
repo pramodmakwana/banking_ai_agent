@@ -25,6 +25,7 @@ from app.db.models import (
     Document,
     GraphCheckpoint,
     MockCrmCustomer,
+    MockRegistryCompany,
     ProposedAction,
     ToolCallRecord,
 )
@@ -101,6 +102,28 @@ def seed_crm(db: Session, crm: dict[str, Any]) -> None:
     db.flush()
 
 
+def seed_registry(db: Session, company: dict[str, Any]) -> None:
+    if not company.get("company_number"):
+        return
+    existing = db.get(MockRegistryCompany, company["company_number"])
+    values = {
+        "name": company["name"],
+        "status": company.get("status", "active"),
+        "incorporated_on": date.fromisoformat(company["incorporated_on"])
+        if company.get("incorporated_on")
+        else None,
+        "registered_address": company.get("registered_address"),
+        "shareholders": company.get("shareholders", []),
+        "officers": company.get("officers", []),
+    }
+    if existing:
+        for k, v in values.items():
+            setattr(existing, k, v)
+    else:
+        db.add(MockRegistryCompany(company_number=company["company_number"], **values))
+    db.flush()
+
+
 class AgentSystem:
     def __init__(
         self,
@@ -126,6 +149,7 @@ class AgentSystem:
     def __call__(self, golden: GoldenCase) -> AgentOutput:
         with self.sessions() as db:
             seed_crm(db, golden.crm_record)
+            seed_registry(db, golden.registry_record)
             seed_history(db, golden, self.tag)
             db.commit()  # the mock CRM serves from its own session
             case = Case(

@@ -196,6 +196,18 @@ export function NewCaseForm({ action }: { action: Action }) {
         <input name="address" className={input} />
       </label>
       <label className="text-sm">
+        Company name (business cases)
+        <input name="company_name" className={input} />
+      </label>
+      <label className="text-sm">
+        Company registry number
+        <input name="company_number" placeholder="FC100201" className={input} />
+      </label>
+      <label className="text-sm sm:col-span-2">
+        Owners, one per line: name, date of birth, percent
+        <textarea name="owners" rows={3} placeholder={"Ana Lund, 1984-05-05, 60\nBo Strand, 1987-06-10, 40"} className={input} />
+      </label>
+      <label className="text-sm">
         Declared annual income (source of funds cases)
         <input name="declared_annual_income" inputMode="numeric" placeholder="50000" className={input} />
       </label>

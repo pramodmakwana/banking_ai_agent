@@ -112,6 +112,14 @@ def crm_get_customer(ctx: ToolContext, args: CustomerRef) -> dict[str, Any]:
     return _call(ctx, "GET", f"/crm/customers/{args.customer_id}")
 
 
+class CompanyRef(BaseModel):
+    company_number: str = Field(pattern=r"^[A-Za-z0-9-]{2,32}$")
+
+
+def registry_get_company(ctx: ToolContext, args: CompanyRef) -> dict[str, Any]:
+    return _call(ctx, "GET", f"/registry/companies/{args.company_number}")
+
+
 def crm_update_customer(ctx: ToolContext, args: CrmUpdateIn) -> dict[str, Any]:
     body = args.model_dump(mode="json", exclude={"customer_id"}, exclude_none=True)
     return _call(ctx, "PATCH", f"/crm/customers/{args.customer_id}", json=body)
@@ -207,6 +215,13 @@ TOOLS: dict[str, Tool] = {
             CustomerRef,
             "read",
             crm_get_customer,
+        ),
+        Tool(
+            "registry.get_company",
+            "Read a company's registry extract: name, status, officers and shareholders with percentages.",
+            CompanyRef,
+            "read",
+            registry_get_company,
         ),
         Tool(
             "crm.update_customer",

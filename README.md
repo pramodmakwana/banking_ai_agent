@@ -177,7 +177,7 @@ cp .env.example .env           # add OPENAI_API_KEY / ANTHROPIC_API_KEY only whe
 docker compose up --build      # API on :8000, web app on :3000
 
 # 4. Demo data (in a second terminal)
-make seed-docker               # users, policies, 16 synthetic cases
+make seed-docker               # users, policies, 18 synthetic cases
 make seed-docker ARGS=--investigate   # also run the agents on every demo case
 ```
 

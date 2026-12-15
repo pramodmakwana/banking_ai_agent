@@ -37,6 +37,8 @@ async function CaseView({ params }: { params: Promise<{ id: string }> }) {
         <RunAgentsForm action={startRun.bind(null, c.id)} />
       </div>
 
+      {app.company_number || app.declared_annual_income ? <ApplicationDetails app={app} /> : null}
+
       {latest ? (
         <>
           <RecommendationCard run={latest} />
@@ -69,6 +71,58 @@ async function CaseView({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </div>
     </div>
+  );
+}
+
+type Owner = { full_name?: string; date_of_birth?: string; ownership_percent?: string };
+
+function ApplicationDetails({ app }: { app: Record<string, unknown> }) {
+  const owners = Array.isArray(app.owners) ? (app.owners as Owner[]) : [];
+  return (
+    <Card title="Application details">
+      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+        {app.company_name ? (
+          <div>
+            <dt className="text-slate-500">Company</dt>
+            <dd>
+              {String(app.company_name)} <span className="font-mono text-xs text-slate-500">{String(app.company_number ?? "")}</span>
+            </dd>
+          </div>
+        ) : null}
+        {app.declared_annual_income ? (
+          <div>
+            <dt className="text-slate-500">Declared annual income</dt>
+            <dd className="tabular-nums">{Number(app.declared_annual_income).toLocaleString("en-IE")}</dd>
+          </div>
+        ) : null}
+        {app.expected_monthly_deposits ? (
+          <div>
+            <dt className="text-slate-500">Expected monthly deposits</dt>
+            <dd className="tabular-nums">{Number(app.expected_monthly_deposits).toLocaleString("en-IE")}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {owners.length > 0 && (
+        <table className="mt-3 w-full text-left text-sm">
+          <thead className="text-xs uppercase text-slate-500">
+            <tr>
+              <th className="py-1 pr-3">Declared owner</th>
+              <th className="pr-3">Date of birth</th>
+              <th>Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {owners.map((o, i) => (
+              <tr key={i} className="border-t border-slate-100">
+                <td className="py-1 pr-3">{o.full_name}</td>
+                <td className="pr-3">{o.date_of_birth ?? "-"}</td>
+                <td className="tabular-nums">{o.ownership_percent ? `${o.ownership_percent}%` : "-"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   );
 }
 
