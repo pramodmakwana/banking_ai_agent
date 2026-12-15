@@ -40,6 +40,8 @@ services:
       # Ollama runs on the host machine, not in Compose.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LOCAL_STORAGE_DIR: /data/documents
+    volumes: [documents:/data/documents]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -49,10 +51,14 @@ services:
   frontend:
     build: ./frontend
     environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
+      # The Next.js server calls the API over the Compose network.
+      API_URL: http://backend:8000
+      # Links the browser opens directly (signed document links).
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
     depends_on: [backend]
     ports: ["3000:3000"]
 
 volumes:
+  documents:
   pgdata:
   miniodata:

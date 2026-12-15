@@ -70,3 +70,20 @@ def test_audit_log_is_append_only(database_url: str) -> None:
     for stmt in ("UPDATE audit_log SET event_type = 'x'", "DELETE FROM audit_log"):
         with pytest.raises(DBAPIError, match="append-only"), engine.begin() as conn:
             conn.execute(text(stmt))
+
+
+def test_queue_hides_eval_cases_by_default(api: TestClient) -> None:
+    h = api.headers_for("analyst")  # type: ignore[attr-defined]
+    for ref in ("ONB-REAL-1", "EVAL-x-IDM-1", "HIST-x-IDM-1-0"):
+        assert (
+            api.post(
+                "/api/v1/cases",
+                json={"reference": ref, "case_type": "identity_mismatch"},
+                headers=h,
+            ).status_code
+            == 201
+        )
+    refs = {c["reference"] for c in api.get("/api/v1/cases", headers=h).json()}
+    assert refs == {"ONB-REAL-1"}
+    refs = {c["reference"] for c in api.get("/api/v1/cases?include_eval=true", headers=h).json()}
+    assert refs == {"ONB-REAL-1", "EVAL-x-IDM-1", "HIST-x-IDM-1-0"}

@@ -12,7 +12,9 @@ RUN uv sync --frozen --no-dev
 COPY backend/ ./
 COPY data/ /app/data/
 COPY evals/ /app/evals/
-RUN useradd --create-home --uid 10001 app && mkdir -p .data && chown -R app /app/backend/.data
+RUN useradd --create-home --uid 10001 app \
+    && mkdir -p .data /data/documents \
+    && chown -R app /app/backend/.data /data/documents
 USER app
 EXPOSE 8000
 ENV PATH="/app/backend/.venv/bin:$PATH"

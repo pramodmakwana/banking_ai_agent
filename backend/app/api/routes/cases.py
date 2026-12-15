@@ -21,10 +21,17 @@ def list_cases(
     case_type: str | None = None,
     risk: str | None = None,
     q: str | None = None,
+    include_eval: bool = False,
     limit: int = Query(100, le=500),
 ) -> list[Case]:
-    """Case queue (HR-1): filter by status, type and risk; riskiest and oldest first."""
+    """Case queue (HR-1): filter by status, type and risk; riskiest and oldest first.
+
+    Cases created by evaluation runs (references starting EVAL- or HIST-) are hidden unless
+    include_eval is set, so they never crowd the reviewers' real queue.
+    """
     stmt = select(Case)
+    if not include_eval:
+        stmt = stmt.where(~Case.reference.startswith("EVAL-"), ~Case.reference.startswith("HIST-"))
     if status_:
         stmt = stmt.where(Case.status.in_(status_.split(",")))
     if case_type:

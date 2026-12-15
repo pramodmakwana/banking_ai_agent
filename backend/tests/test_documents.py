@@ -152,9 +152,17 @@ def test_vision_transcribes_images_first() -> None:
 
     def handler(req: ChatRequest) -> ChatResponse:
         seen.append(req)
-        return ChatResponse(provider="ollama", model=req.model, text="PASSPORT\nSurname QUILLFEATHER\nDocument number FP4000001")
+        return ChatResponse(
+            provider="ollama",
+            model=req.model,
+            text="PASSPORT\nSurname QUILLFEATHER\nDocument number FP4000001",
+        )
 
-    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"ollama": FakeProvider(name="ollama", handler=handler)}, stage_targets={Stage.VISION: ("ollama", "qwen2.5vl:7b")})  # type: ignore[call-arg]
+    llm = LLMClient(
+        Settings(_env_file=None, llm_cache_enabled=False),
+        providers={"ollama": FakeProvider(name="ollama", handler=handler)},
+        stage_targets={Stage.VISION: ("ollama", "qwen2.5vl:7b")},
+    )  # type: ignore[call-arg]
     pages, source = document_text(_passport_png(), "image/png", llm=llm, use_vision=True)
     assert source == "vision" and "FP4000001" in pages[0]
     assert seen[0].messages[0].images and seen[0].model == "qwen2.5vl:7b"
@@ -174,7 +182,11 @@ def test_ocr_fallback_when_vision_fails() -> None:
     def broken(req: ChatRequest) -> ChatResponse:
         raise RuntimeError("vision model not pulled")
 
-    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"ollama": FakeProvider(name="ollama", handler=broken)}, stage_targets={Stage.VISION: ("ollama", "m")})  # type: ignore[call-arg]
+    llm = LLMClient(
+        Settings(_env_file=None, llm_cache_enabled=False),
+        providers={"ollama": FakeProvider(name="ollama", handler=broken)},
+        stage_targets={Stage.VISION: ("ollama", "m")},
+    )  # type: ignore[call-arg]
     pages, source = document_text(_passport_png(), "image/png", llm=llm, use_vision=True)
     assert source == "ocr"
     assert "passport" in pages[0].lower()
@@ -186,6 +198,17 @@ def test_images_never_go_to_hosted_models_by_default() -> None:
     from app.llm.providers.fake import FakeProvider
     from app.llm.types import ChatMessage, ImageInput
 
-    llm = LLMClient(Settings(_env_file=None, llm_cache_enabled=False), providers={"openai": FakeProvider(name="openai", external=True)}, stage_targets={Stage.VISION: ("openai", "m")})  # type: ignore[call-arg]
+    llm = LLMClient(
+        Settings(_env_file=None, llm_cache_enabled=False),
+        providers={"openai": FakeProvider(name="openai", external=True)},
+        stage_targets={Stage.VISION: ("openai", "m")},
+    )  # type: ignore[call-arg]
     with pytest.raises(ExternalImageBlocked):
-        llm.chat(Stage.VISION, [ChatMessage.user("read", images=[ImageInput(media_type="image/png", data_b64="AA==")])])
+        llm.chat(
+            Stage.VISION,
+            [
+                ChatMessage.user(
+                    "read", images=[ImageInput(media_type="image/png", data_b64="AA==")]
+                )
+            ],
+        )
