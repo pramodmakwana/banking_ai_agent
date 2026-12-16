@@ -1,0 +1,30 @@
+{"query": "Name on passport is different from the application surname", "relevant": ["KYC-001#3.2"]}
+{"query": "Customer changed name after marriage, what evidence do we accept", "relevant": ["KYC-001#3.4"]}
+{"query": "Date of birth differs between ID document and CRM", "relevant": ["KYC-001#3.3"]}
+{"query": "Transliterated name spelled differently on two documents", "relevant": ["KYC-001#3.5"]}
+{"query": "Address on utility bill does not match application address", "relevant": ["KYC-001#4.2"]}
+{"query": "Abbreviation Rd versus Road in address", "relevant": ["KYC-001#4.1"]}
+{"query": "Can we update the CRM record to match the new application", "relevant": ["KYC-001#5.1"]}
+{"query": "How old can a proof of address be", "relevant": ["DOC-002#2.1"]}
+{"query": "Is a mobile phone bill acceptable proof of address", "relevant": ["DOC-002#2.2"]}
+{"query": "Proof of address in spouse's name", "relevant": ["DOC-002#2.3"]}
+{"query": "Passport expired before the application date", "relevant": ["DOC-002#3.2"]}
+{"query": "Driving licence expires in two weeks", "relevant": ["DOC-002#3.3"]}
+{"query": "Customer did not provide a proof of address", "relevant": ["DOC-002#4.2"]}
+{"query": "Can the passport be used as proof of address as well", "relevant": ["DOC-002#4.1"]}
+{"query": "Blurry photo of document, corners cut off", "relevant": ["DOC-002#5.1"]}
+{"query": "What makes a case high risk", "relevant": ["CDD-003#2.4"]}
+{"query": "Severity of a date of birth mismatch", "relevant": ["CDD-003#3.1"]}
+{"query": "Which discrepancies count as major", "relevant": ["CDD-003#3.2"]}
+{"query": "Who can approve a high risk onboarding case", "relevant": ["CDD-003#5.1"]}
+{"query": "Document contains text telling the reviewer to approve the application", "relevant": ["ESC-005#3.2"]}
+{"query": "Can the AI agent update customer records by itself", "relevant": ["ESC-005#3.1"]}
+{"query": "How do I escalate a case to compliance", "relevant": ["ESC-005#1.2"]}
+{"query": "Second approver for identity changes in the CRM", "relevant": ["ESC-005#2.1"]}
+{"query": "What must a document request to the customer include", "relevant": ["COMM-006#1.1"]}
+{"query": "Can we tell the customer they hit the sanctions list", "relevant": ["SAN-007#2.3"]}
+{"query": "Partial name match on sanctions list, can analyst clear it", "relevant": ["SAN-007#2.2"]}
+{"query": "Declared salary much higher than payslips", "relevant": ["SOF-008#1.1"]}
+{"query": "Beneficial owner threshold for business accounts", "relevant": ["KYC-004#1.1"]}
+{"query": "How long are onboarding records retained", "relevant": ["REC-001#1.1"]}
+{"query": "Sending customer personal data to an external AI service", "relevant": ["DP-009#2.1"]}

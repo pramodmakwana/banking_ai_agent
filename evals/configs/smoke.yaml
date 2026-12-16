@@ -1,0 +1,7 @@
+# Offline smoke run used by CI in Phase 0: proves the harness end to end at no cost.
+# Phase 1 switches `system` to the real agent replaying recorded model responses.
+name: smoke-oracle
+system: oracle
+dataset_version: v0
+thresholds: thresholds.yaml
+budget_usd: 0

@@ -1,0 +1,8 @@
+# Per-stage routing (NF-1): cheap local extraction, a frontier model for judgment.
+name: mixed
+system: agent
+dataset_version: v3
+thresholds: thresholds.yaml
+budget_usd: 1.0
+agent: {extraction_method: llm, assess_method: llm, propose_method: llm}
+targets: {extract: ollama, assess: openai, propose: openai}

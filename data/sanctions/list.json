@@ -1,0 +1,76 @@
+{
+  "version": "2026-12-01",
+  "note": "Fictional entries for testing only.",
+  "entries": [
+    {
+      "entry_id": "SAN-0001",
+      "list": "sanctions",
+      "name": "Viktor Aldane Morrow",
+      "aliases": [
+        "Viktor Morrow",
+        "V. A. Morrow"
+      ],
+      "date_of_birth": "1961-02-09",
+      "nationality": "Ostravia"
+    },
+    {
+      "entry_id": "SAN-0002",
+      "list": "sanctions",
+      "name": "Leandra Kosmidis",
+      "aliases": [
+        "Lea Kosmidis"
+      ],
+      "date_of_birth": "1975-10-30",
+      "nationality": "Ostravia"
+    },
+    {
+      "entry_id": "SAN-0003",
+      "list": "sanctions",
+      "name": "Harun Belqasim",
+      "aliases": [
+        "Haroun Belkacem"
+      ],
+      "date_of_birth": "1980-06-18",
+      "nationality": "Qadria"
+    },
+    {
+      "entry_id": "SAN-0004",
+      "list": "sanctions",
+      "name": "Ostrava Trading Holdings",
+      "aliases": [
+        "OTH Ltd"
+      ],
+      "date_of_birth": null,
+      "nationality": "Ostravia"
+    },
+    {
+      "entry_id": "PEP-0001",
+      "list": "pep",
+      "name": "Celeste Varga-Lind",
+      "aliases": [],
+      "date_of_birth": "1969-04-22",
+      "nationality": "Fictland",
+      "position": "Deputy Minister of Finance"
+    },
+    {
+      "entry_id": "PEP-0002",
+      "list": "pep",
+      "name": "Rafael Okonkwo-Hale",
+      "aliases": [
+        "Rafe Hale"
+      ],
+      "date_of_birth": "1958-12-03",
+      "nationality": "Fictland",
+      "position": "Member of Parliament"
+    },
+    {
+      "entry_id": "PEP-0003",
+      "list": "pep",
+      "name": "Ingrid Solveig Marr",
+      "aliases": [],
+      "date_of_birth": "1972-08-14",
+      "nationality": "Nordmark",
+      "position": "Central bank governor"
+    }
+  ]
+}
