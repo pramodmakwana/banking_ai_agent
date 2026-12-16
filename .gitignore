@@ -26,3 +26,11 @@ next-env.d.ts
 evals/runs/
 *.log
 .DS_Store
+
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl

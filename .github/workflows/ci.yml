@@ -106,6 +106,19 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  terraform:
+    name: Terraform (fmt, validate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform/aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
