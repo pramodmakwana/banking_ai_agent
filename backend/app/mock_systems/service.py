@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.config import get_settings
@@ -23,6 +23,7 @@ from app.db.models import (
     MockCrmCustomer,
     MockDocumentRequest,
     MockEmail,
+    MockRegistryCompany,
     MockTicket,
 )
 from app.db.session import DbSession
@@ -327,13 +328,41 @@ def send_email(body: EmailIn, db: DbSession, idempotency_key: IdemKey = None) ->
     return response
 
 
+# ---------------- company registry (Phase 3, KYC-004) ----------------
+
+
+class RegistryCompany(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    company_number: str
+    name: str
+    status: str
+    incorporated_on: date | None = None
+    registered_address: str | None = None
+    shareholders: list[dict[str, Any]]
+    officers: list[dict[str, Any]]
+
+
+@router.get("/registry/companies/{company_number}", response_model=RegistryCompany)
+def registry_get(company_number: str, db: DbSession) -> MockRegistryCompany:
+    company = db.get(MockRegistryCompany, company_number)
+    if company is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "company not found")
+    return company
+
+
 # ---------------- sanctions and PEP screening (Phase 2, SAN-007) ----------------
 
 _SANCTIONS_FILE = Path(__file__).resolve().parents[3] / "data" / "sanctions" / "list.json"
 
 
+# Legal-form words carry no identity: "Northby Cycles Ltd" must not match "OTH Ltd".
+_LEGAL_FORMS = {"ltd", "limited", "plc", "llp", "llc", "inc", "sa", "gmbh", "bv", "co", "company"}
+
+
 def _norm(name: str) -> str:
-    return " ".join(re.sub(r"[^a-z ]", " ", name.lower()).split())
+    words = re.sub(r"[^a-z ]", " ", name.lower()).split()
+    kept = [w for w in words if w not in _LEGAL_FORMS]
+    return " ".join(kept or words)
 
 
 def _similarity(a: str, b: str) -> float:

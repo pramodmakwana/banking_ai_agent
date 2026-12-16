@@ -107,6 +107,14 @@ that holds the case and requests evidence (SOF-008 1.1, 1.2); expected deposits 
 than 50 percent above evidenced income are critical and escalate (SOF-008 2.1); no
 evidence at all requests it. The critic recomputes the gap independently.
 
+**Business onboarding (Phase 3).** When the application names a company, intake reads
+its registry extract with the `registry.get_company` tool. The investigation agent
+checks KYC-004: every holder of more than 25 percent must be declared with the right
+share and have an identity document; a company holding more than 25 percent hides the
+real owners and escalates; an unknown or inactive company escalates; the company name
+must match (legal forms such as Ltd and Limited are equivalent). Screening then covers
+the applicant, every declared and registered beneficial owner and the company itself.
+
 **Vision.** Document Intelligence renders PDF pages to images (pypdfium2) and asks the
 local vision model (`OLLAMA_VISION_MODEL`, default `qwen2.5vl:7b`) to transcribe them;
 if no vision model answers, Tesseract OCR runs instead. The source is stored per

@@ -132,10 +132,16 @@ export async function createCase(_: FormState, form: FormData): Promise<FormStat
     address: form.get("address"),
     nationality: form.get("nationality") || "Fictland",
   } as Record<string, unknown>;
-  for (const key of ["declared_annual_income", "expected_monthly_deposits"]) {
+  for (const key of ["declared_annual_income", "expected_monthly_deposits", "company_name", "company_number"]) {
     const value = String(form.get(key) ?? "").trim();
     if (value) application[key] = value;
   }
+  const owners = String(form.get("owners") ?? "")
+    .split("\n")
+    .map((line) => line.split(",").map((part) => part.trim()))
+    .filter((parts) => parts[0])
+    .map(([full_name, date_of_birth, ownership_percent]) => ({ full_name, date_of_birth: date_of_birth || null, ownership_percent: ownership_percent || null }));
+  if (owners.length) application.owners = owners;
   let id: string;
   try {
     const created = await apiSend<{ id: string }>(`/api/v1/cases`, "POST", {

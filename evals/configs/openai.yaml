@@ -1,7 +1,7 @@
 # OpenAI on every stage. Needs OPENAI_API_KEY. Set a budget you are happy to spend.
 name: openai
 system: agent
-dataset_version: v2
+dataset_version: v3
 thresholds: thresholds.yaml
 budget_usd: 2.0
 agent: {extraction_method: llm, assess_method: llm, propose_method: llm}

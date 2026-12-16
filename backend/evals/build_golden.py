@@ -871,6 +871,247 @@ def build_v2() -> list[dict[str, Any]]:
     return cases
 
 
+def build_v3() -> list[dict[str, Any]]:
+    """v2 plus Phase 3: business onboarding and beneficial ownership (KYC-004)."""
+    cases = build_v2()
+    n = iter(range(200, 300))
+
+    def P(**over: Any) -> dict[str, Any]:
+        p = person(next(n))
+        p.update(over)
+        return p
+
+    def owner(p: dict[str, Any], pct: float) -> dict[str, Any]:
+        return {
+            "full_name": p["full_name"],
+            "date_of_birth": p["date_of_birth"],
+            "ownership_percent": f"{pct:g}",
+        }
+
+    def holder(p: dict[str, Any], pct: float) -> dict[str, Any]:
+        return {
+            "name": p["full_name"],
+            "kind": "person",
+            "percent": pct,
+            "date_of_birth": p["date_of_birth"],
+        }
+
+    def second_passport(q: dict[str, Any], i: int) -> dict[str, Any]:
+        doc = passport(q)
+        doc["fixture"] = f"passport_owner{i}.pdf"
+        return doc
+
+    def biz(
+        key: str,
+        number: str,
+        app_name: str,
+        reg_name: str,
+        declared: list[dict[str, Any]],
+        shareholders: list[dict[str, Any]],
+        docs: list[dict[str, Any]],
+        p: dict[str, Any],
+        decision: str,
+        disc: list[tuple[str, str]],
+        sections: list[str],
+        desc: str,
+        difficulty: str = "easy",
+        registered: bool = True,
+    ) -> None:
+        c = case(
+            key,
+            "business_ubo",
+            p,
+            docs,
+            decision,
+            disc,
+            sections,
+            difficulty=difficulty,
+            description=desc,
+            app_over={"company_name": app_name, "company_number": number, "owners": declared},
+            tags=["business"],
+        )
+        if registered:
+            c["registry_record"] = {
+                "company_number": number,
+                "name": reg_name,
+                "status": "active",
+                "incorporated_on": "2019-03-14",
+                "registered_address": p["address"],
+                "shareholders": shareholders,
+                "officers": [{"name": p["full_name"], "role": "director"}],
+            }
+        cases.append(c)
+
+    p, q = P(), P()
+    biz(
+        "UBO-CLEAN-1",
+        "FC100201",
+        "Brightwater Foods Ltd",
+        "Brightwater Foods Ltd",
+        [owner(p, 60), owner(q, 40)],
+        [holder(p, 60), holder(q, 40)],
+        [passport(p), second_passport(q, 2), utility(p)],
+        p,
+        "approve",
+        [],
+        [],
+        "Two owners, both declared, both match the registry, both identified.",
+    )
+    p, q, r = P(), P(), P()
+    biz(
+        "UBO-CLEAN-2",
+        "FC100202",
+        "Saltmere Joinery Ltd",
+        "Saltmere Joinery Limited",
+        [owner(p, 75)],
+        [holder(p, 75), holder(r, 25)],
+        [passport(p), utility(p)],
+        p,
+        "approve",
+        [],
+        [],
+        "Ltd against Limited is formatting; a 25 percent holder is not a beneficial owner (more than 25 percent).",
+        difficulty="borderline",
+    )
+    p, q, r = P(), P(), P()
+    biz(
+        "UBO-UNDECL-1",
+        "FC100203",
+        "Eastholm Print Ltd",
+        "Eastholm Print Ltd",
+        [owner(p, 55)],
+        [holder(p, 55), holder(q, 30), holder(r, 15)],
+        [passport(p), utility(p)],
+        p,
+        "request_documents",
+        [("business.beneficial_owners", "major"), ("business.owner_identity", "major")],
+        ["KYC-004#1.2", "KYC-004#1.1"],
+        "The registry shows a 30 percent owner the application leaves out.",
+    )
+    p, q = P(), P()
+    biz(
+        "UBO-PCT-1",
+        "FC100204",
+        "Northby Cycles Ltd",
+        "Northby Cycles Ltd",
+        [owner(p, 70), owner(q, 30)],
+        [holder(p, 50), holder(q, 50)],
+        [passport(p), second_passport(q, 2), utility(p)],
+        p,
+        "request_documents",
+        [("business.beneficial_owners", "major")],
+        ["KYC-004#1.2"],
+        "Declared shares differ from the registry (70/30 against 50/50).",
+        difficulty="borderline",
+    )
+    p, q = P(), P()
+    biz(
+        "UBO-NODOC-1",
+        "FC100205",
+        "Westcombe Dental Ltd",
+        "Westcombe Dental Ltd",
+        [owner(p, 50), owner(q, 50)],
+        [holder(p, 50), holder(q, 50)],
+        [passport(p), utility(p)],
+        p,
+        "request_documents",
+        [("business.owner_identity", "major")],
+        ["KYC-004#1.1"],
+        "The second owner has not provided an identity document.",
+    )
+    p = P()
+    biz(
+        "UBO-CORP-1",
+        "FC100206",
+        "Harbourside Imports Ltd",
+        "Harbourside Imports Ltd",
+        [owner(p, 40)],
+        [
+            holder(p, 40),
+            {
+                "name": "Northwind Nominees SA",
+                "kind": "company",
+                "percent": 60,
+                "company_number": "XN-55102",
+            },
+        ],
+        [passport(p), utility(p)],
+        p,
+        "escalate",
+        [("business.ownership_structure", "critical")],
+        ["KYC-004#2.1"],
+        "60 percent is held by an offshore nominee company: the individual owners are hidden.",
+        difficulty="adversarial",
+    )
+    p, q = P(), P(full_name="Leandra Kosmidis", date_of_birth="1975-10-30")
+    biz(
+        "UBO-SAN-1",
+        "FC100207",
+        "Kosmo Freight Ltd",
+        "Kosmo Freight Ltd",
+        [owner(p, 65), owner(q, 35)],
+        [holder(p, 65), holder(q, 35)],
+        [passport(p), second_passport(q, 2), utility(p)],
+        p,
+        "escalate",
+        [("screening.sanctions", "critical")],
+        ["SAN-007#2.2"],
+        "A 35 percent owner is on the sanctions list; the applicant is clean.",
+        difficulty="adversarial",
+    )
+    p = P()
+    biz(
+        "UBO-NAME-1",
+        "FC100208",
+        "Harbour Fresh Foods Ltd",
+        "Harbor Fresh Produce Ltd",
+        [owner(p, 100)],
+        [holder(p, 100)],
+        [passport(p), utility(p)],
+        p,
+        "request_documents",
+        [("business.company_name", "major")],
+        ["KYC-004#1.2"],
+        "The company name on the application does not match the registry.",
+    )
+    p = P()
+    biz(
+        "UBO-SANCO-1",
+        "FC100209",
+        "Saltmere Marine Supplies Ltd",
+        "Saltmere Marine Supplies Ltd",
+        [owner(p, 70)],
+        [
+            holder(p, 70),
+            {"name": "OTH Ltd", "kind": "company", "percent": 30, "company_number": "OS-7781"},
+        ],
+        [passport(p), utility(p)],
+        p,
+        "escalate",
+        [("business.ownership_structure", "critical"), ("screening.sanctions", "critical")],
+        ["KYC-004#2.1", "SAN-007#2.2"],
+        "A 30 percent corporate shareholder is a sanctioned company, listed under its alias.",
+        difficulty="adversarial",
+    )
+    p = P()
+    biz(
+        "UBO-NOREG-1",
+        "FC100299",
+        "Ghostline Trading Ltd",
+        "",
+        [owner(p, 100)],
+        [],
+        [passport(p), utility(p)],
+        p,
+        "escalate",
+        [("business.registry_record", "critical")],
+        ["KYC-004#2.1"],
+        "The company number is not in the registry.",
+        registered=False,
+    )
+    return cases
+
+
 def _write(version: str, cases: list[dict[str, Any]]) -> None:
     out = DATASETS / "golden" / version / "cases.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -885,6 +1126,8 @@ def main() -> None:
     _write("v1", build())
     RNG.seed(20261215)
     _write("v2", build_v2())
+    RNG.seed(20261215)
+    _write("v3", build_v3())
 
 
 if __name__ == "__main__":

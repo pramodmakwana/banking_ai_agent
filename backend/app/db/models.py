@@ -392,6 +392,20 @@ class MockCrmCustomer(TimestampMixin, Base):
     version: Mapped[int] = mapped_column(Integer, default=1)
 
 
+class MockRegistryCompany(TimestampMixin, Base):
+    """Company registry extract (Phase 3, KYC-004): officers and shareholders."""
+
+    __tablename__ = "mock_registry_companies"
+    company_number: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    incorporated_on: Mapped[date | None] = mapped_column(Date)
+    registered_address: Mapped[str | None] = mapped_column(Text)
+    # [{"name", "kind": "person"|"company", "percent", "date_of_birth"?, "company_number"?}]
+    shareholders: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    officers: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+
+
 class MockCoreAccount(Base):
     __tablename__ = "mock_core_accounts"
     account_id: Mapped[str] = mapped_column(String(64), primary_key=True)

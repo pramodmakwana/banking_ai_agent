@@ -25,7 +25,7 @@ class Decision(StrEnum):
 class Discrepancy(BaseModel):
     field: str  # e.g. full_name, date_of_birth, proof_of_address.issue_date
     severity: Severity
-    kind: str  # mismatch | expired | stale | missing | invalid | screening | injection | income | unexplained_funds | fraud_signal
+    kind: str  # mismatch | expired | stale | missing | invalid | screening | injection | income | unexplained_funds | fraud_signal | ownership
     values: dict[str, Any] = Field(default_factory=dict)  # source -> value
     explanation: str
     policy_hint: str | None = None  # query used to find the governing policy
@@ -123,6 +123,7 @@ class InvestigationState(BaseModel):
     crm_record: dict[str, Any] | None = None
     core_status: dict[str, Any] | None = None
     screening: dict[str, Any] | None = None  # sanctions and PEP screening result
+    registry_record: dict[str, Any] | None = None  # company registry extract (KYC-004)
     documents: list[dict[str, Any]] = Field(default_factory=list)
 
     discrepancies: list[Discrepancy] = Field(default_factory=list)

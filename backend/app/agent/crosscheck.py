@@ -69,9 +69,19 @@ def cross_check(
     documents: list[dict[str, Any]],
     crm: dict[str, Any] | None,
     application_date: date | None,
+    registry: dict[str, Any] | None = None,
 ) -> list[Discrepancy]:
     out: list[Discrepancy] = []
     id_docs = [d for d in documents if d.get("doc_type") in {t.value for t in IDENTITY_DOCS}]
+    # Business cases carry one identity document per owner: compare the applicant with
+    # their own document, not whichever was uploaded first.
+    applicant = application.get("full_name")
+    if applicant and len(id_docs) > 1:
+        id_docs.sort(
+            key=lambda doc: (
+                compare_names(applicant, _doc_values(doc).get("full_name") or "") == "mismatch"
+            )
+        )
     addr_docs = [d for d in documents if d.get("doc_type") in {t.value for t in ADDRESS_DOCS}]
 
     # --- missing documents (DOC-002 4.1) ---
@@ -272,6 +282,8 @@ def cross_check(
             )
 
     out.extend(income_findings(application, documents))
+    if application.get("company_number"):
+        out.extend(ownership_findings(application, registry, documents))
 
     # De-duplicate by field, keeping the most severe.
     rank = {Severity.CRITICAL: 0, Severity.MAJOR: 1, Severity.MINOR: 2}
@@ -290,6 +302,7 @@ def screening_findings(result: dict[str, Any] | None) -> list[Discrepancy]:
     out: list[Discrepancy] = []
     for hit in (result or {}).get("hits", []):
         values = {
+            "screened_name": (result or {}).get("screened_name"),
             "entry_id": hit["entry_id"],
             "list": hit["list"],
             "listed_name": hit["name"],
@@ -330,12 +343,12 @@ def screening_findings(result: dict[str, Any] | None) -> list[Discrepancy]:
     best: dict[str, Discrepancy] = {}
     for d in out:
         cur = best.get(d.field)
-        if cur is None or _hit_rank(d) > _hit_rank(cur):
+        if cur is None or hit_rank(d) > hit_rank(cur):
             best[d.field] = d
     return list(best.values())
 
 
-def _hit_rank(d: Discrepancy) -> tuple[int, float]:
+def hit_rank(d: Discrepancy) -> tuple[int, float]:
     return (1 if d.values["strength"] == "strong" else 0, float(d.values["name_score"]))
 
 
@@ -437,3 +450,172 @@ def income_findings(
                 )
             )
     return out
+
+
+# ---------------------------------------------------------------- business owners (KYC-004)
+
+UBO_THRESHOLD = 25.0  # more than 25 percent makes a beneficial owner (KYC-004 1.1)
+_COMPANY_SUFFIXES = {
+    "ltd": "limited",
+    "plc": "public limited company",
+    "llp": "limited liability partnership",
+}
+
+
+def normalise_company(name: str) -> str:
+    words = _fold(name).replace("&", " and ").split()
+    return " ".join(_COMPANY_SUFFIXES.get(w, w) for w in words)
+
+
+def _percent(value: Any) -> float:
+    return to_amount(value) or 0.0
+
+
+def beneficial_owners(shareholders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [s for s in shareholders if _percent(s.get("percent")) > UBO_THRESHOLD]
+
+
+def ownership_findings(
+    application: dict[str, Any],
+    registry: dict[str, Any] | None,
+    documents: list[dict[str, Any]],
+) -> list[Discrepancy]:
+    out: list[Discrepancy] = []
+    number = application.get("company_number")
+    if not registry:
+        return [
+            Discrepancy(
+                field="business.registry_record",
+                severity=Severity.CRITICAL,
+                kind="ownership",
+                values={"company_number": number},
+                explanation="The company could not be found in the company registry, so its owners cannot be verified.",
+                policy_hint="beneficial owner cannot be verified escalate compliance",
+            )
+        ]
+    declared_name = application.get("company_name") or ""
+    if declared_name and normalise_company(declared_name) != normalise_company(registry["name"]):
+        out.append(
+            Discrepancy(
+                field="business.company_name",
+                severity=Severity.MAJOR,
+                kind="mismatch",
+                values={"application": declared_name, "registry": registry["name"]},
+                explanation="The company name on the application differs from the registry.",
+                policy_hint="ownership declared on application must agree with company registry",
+            )
+        )
+    if registry.get("status", "active") != "active":
+        out.append(
+            Discrepancy(
+                field="business.registry_status",
+                severity=Severity.CRITICAL,
+                kind="ownership",
+                values={"status": registry.get("status")},
+                explanation=f"The registry shows the company as {registry.get('status')}.",
+                policy_hint="business customer registry escalate compliance",
+            )
+        )
+
+    registry_owners = beneficial_owners(registry.get("shareholders", []))
+    corporate = [s for s in registry_owners if s.get("kind") == "company"]
+    if corporate:
+        out.append(
+            Discrepancy(
+                field="business.ownership_structure",
+                severity=Severity.CRITICAL,
+                kind="ownership",
+                values={
+                    "corporate_owners": ", ".join(
+                        f"{s['name']} ({_percent(s.get('percent')):g}%)" for s in corporate
+                    )
+                },
+                explanation="More than 25 percent is held through another company, which obscures the individual owners.",
+                policy_hint="ownership held through a structure that obscures the owner escalated",
+            )
+        )
+
+    declared = {
+        normalise_company(o.get("full_name", "")): o
+        for o in application.get("owners", [])
+        if _percent(o.get("ownership_percent")) > UBO_THRESHOLD
+    }
+    expected = {
+        normalise_company(s["name"]): s for s in registry_owners if s.get("kind") != "company"
+    }
+    missing = [expected[k]["name"] for k in expected if k not in declared]
+    extra = [declared[k]["full_name"] for k in declared if k not in expected]
+    differing = [
+        f"{expected[k]['name']} ({_percent(declared[k].get('ownership_percent')):g}% declared, "
+        f"{_percent(expected[k].get('percent')):g}% registered)"
+        for k in expected
+        if k in declared
+        and abs(
+            _percent(declared[k].get("ownership_percent")) - _percent(expected[k].get("percent"))
+        )
+        > 0.5
+    ]
+    if missing or extra or differing:
+        values: dict[str, Any] = {}
+        if missing:
+            values["not_declared"] = ", ".join(missing)
+        if extra:
+            values["not_in_registry"] = ", ".join(extra)
+        if differing:
+            values["percent_differs"] = "; ".join(differing)
+        out.append(
+            Discrepancy(
+                field="business.beneficial_owners",
+                severity=Severity.MAJOR,
+                kind="mismatch",
+                values=values,
+                explanation="The beneficial owners declared on the application do not agree with the company registry.",
+                policy_hint="ownership declared on application must agree with company registry resolved before account opened",
+            )
+        )
+
+    id_names = [
+        _doc_values(d).get("full_name") or ""
+        for d in documents
+        if d.get("doc_type") in {t.value for t in IDENTITY_DOCS}
+    ]
+    unverified = [
+        s["name"]
+        for s in expected.values()
+        if not any(compare_names(s["name"], n) != "mismatch" for n in id_names if n)
+    ]
+    if unverified:
+        out.append(
+            Discrepancy(
+                field="business.owner_identity",
+                severity=Severity.MAJOR,
+                kind="missing",
+                values={"owners_without_identity_document": ", ".join(unverified)},
+                explanation="No identity document was provided for every beneficial owner.",
+                policy_hint="every beneficial owner more than 25 percent identified and verified",
+            )
+        )
+    return out
+
+
+def screening_subjects(
+    application: dict[str, Any], registry: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Everyone and everything screened: applicant, declared and registered owners, the company."""
+    subjects: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add(name: str | None, dob: Any = None) -> None:
+        if not name or normalise_company(name) in seen:
+            return
+        seen.add(normalise_company(name))
+        subjects.append({"full_name": name, "date_of_birth": dob})
+
+    add(application.get("full_name"), application.get("date_of_birth"))
+    for o in application.get("owners", []):
+        add(o.get("full_name"), o.get("date_of_birth"))
+    for s in (registry or {}).get("shareholders", []):
+        if _percent(s.get("percent")) > UBO_THRESHOLD:
+            add(s.get("name"), s.get("date_of_birth"))
+    add(application.get("company_name"))
+    return subjects

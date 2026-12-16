@@ -35,7 +35,10 @@ class LocalStorage:
 
 
 class S3Storage:
-    def __init__(self, endpoint: str | None, access_key: str, secret_key: str, bucket: str) -> None:
+    def __init__(
+        self, endpoint: str | None, access_key: str | None, secret_key: str | None, bucket: str
+    ) -> None:
+        """No endpoint and no keys = AWS S3 with the default credential chain (ECS task role)."""
         import boto3
 
         self.bucket = bucket
@@ -75,5 +78,7 @@ class S3Storage:
 def get_storage() -> Storage:
     s = get_settings()
     if s.storage_backend == "s3":
-        return S3Storage(s.s3_endpoint_url or None, s.s3_access_key, s.s3_secret_key, s.s3_bucket)
+        return S3Storage(
+            s.s3_endpoint_url or None, s.s3_access_key or None, s.s3_secret_key or None, s.s3_bucket
+        )
     return LocalStorage(s.local_storage_dir)
