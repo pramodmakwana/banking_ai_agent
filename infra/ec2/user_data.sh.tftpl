@@ -1,0 +1,103 @@
+#!/bin/bash
+# First-boot setup for the single-server deployment (docs/deploy-ec2.md).
+# Runs once, as root. Follow it with: sudo tail -f /var/log/banking-setup.log
+set -euo pipefail
+# Log to a file and to the serial console, so errors show up in
+# `aws ec2 get-console-output` even when Session Manager is not available.
+exec > >(tee -a /var/log/banking-setup.log | sed -u 's/^/[banking-setup] /' > /dev/console) 2>&1
+trap 'echo "SETUP FAILED at line $LINENO (exit $?)"' ERR
+set -x
+export HOME=/root
+
+# Retry network steps (package mirrors, Docker Hub, GitHub) a few times.
+retry() {
+  for n in 1 2 3 4 5; do
+    "$@" && return 0
+    echo "attempt $n failed: $*"
+    sleep $((n * 15))
+  done
+  return 1
+}
+
+APP=/opt/banking_ai_agent
+COMPOSE="docker compose -f docker-compose.yml -f docker-compose.ec2.yml"
+
+# Swap, so a 7B model fits beside the app on an 8 GB server.
+if [ "${swap_gb}" -gt 0 ] && [ ! -f /swapfile ]; then
+  fallocate -l ${swap_gb}G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# Docker Engine with the Compose plugin, started on every boot.
+export DEBIAN_FRONTEND=noninteractive
+# Ubuntu may be updating itself on first boot: wait for its package lock.
+echo 'DPkg::Lock::Timeout "600";' > /etc/apt/apt.conf.d/99lock-timeout
+retry apt-get update
+retry apt-get install -y ca-certificates curl git
+retry sh -c 'curl -fsSL https://get.docker.com | sh'
+systemctl enable --now docker
+
+retry git clone --depth 1 --branch "${git_ref}" "${repo_url}" "$APP"
+cd "$APP"
+
+set +x   # keep the generated secrets out of the logs
+cp .env.example .env
+setenv() {
+  if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
+}
+setenv AUTH_SECRET "$(openssl rand -hex 32)"
+setenv SEED_PASSWORD "${demo_password}"
+setenv LLM_DEFAULT_PROVIDER ollama
+setenv OLLAMA_CHAT_MODEL "${chat_model}"
+setenv OLLAMA_EMBED_MODEL "${embed_model}"
+setenv EMBEDDING_PROVIDER ollama
+# No vision model on a CPU server: scans go straight to Tesseract OCR.
+setenv VISION_ENABLED false
+chmod 600 .env
+set -x
+
+retry $COMPOSE pull --ignore-buildable
+$COMPOSE up -d --build
+docker builder prune -af   # build cache is not needed after the first build
+
+retry $COMPOSE exec -T ollama ollama pull "${chat_model}"
+retry $COMPOSE exec -T ollama ollama pull "${embed_model}"
+
+for i in $(seq 1 120); do
+  curl -fs http://127.0.0.1:8000/health && break
+  sleep 5
+done
+
+# Demo users, policies and cases (and, if chosen, an agent run on every case).
+# The app is usable while this runs; cases show up before their runs finish.
+touch /var/log/banking-app-ready
+if [ "${precompute_demo}" = "true" ]; then
+  # Users and cases are saved before the agent runs start, so a failed run loses nothing.
+  $COMPOSE exec -T backend python -m app.seed --investigate || echo "some demo runs failed; see above"
+else
+  $COMPOSE exec -T backend python -m app.seed
+fi
+
+# Hard limit on how long the server stays up after each start.
+if [ "${max_hours_per_start}" -gt 0 ]; then
+  cat > /etc/systemd/system/banking-autostop.service <<UNIT
+[Unit]
+Description=Shut the server down ${max_hours_per_start} hours after it starts (saves AWS credit)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/shutdown -h +$((${max_hours_per_start} * 60)) "Auto-stop: max_hours_per_start reached"
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now banking-autostop.service
+fi
+
+echo "SETUP COMPLETE"
+touch /var/log/banking-setup-done
