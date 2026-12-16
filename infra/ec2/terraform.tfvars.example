@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and edit. Never commit terraform.tfvars.
+
+# Required: the password you will type to sign in as analyst@northbridge.example.
+demo_password = "change-me-to-something-long"
+
+# Where the budget alert emails go. Leave empty to skip.
+alert_email = ""
+
+# Free plan: keep m7i-flex.large. Paid plan: t3.xlarge is faster (about 0.18 USD/hour).
+instance_type = "m7i-flex.large"
+
+# qwen2.5:3b is quicker on the small server; qwen2.5:7b is what you run locally.
+chat_model = "qwen2.5:7b"
+
+# Your own IP is added automatically. Add ["0.0.0.0/0"] only while you share a live demo.
+allowed_cidrs = []

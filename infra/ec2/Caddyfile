@@ -1,0 +1,15 @@
+# Single public entry point for the EC2 deployment (docs/deploy-ec2.md).
+:80 {
+	encode gzip
+	# Signed document links and the health check go straight to the API.
+	handle /api/v1/documents/raw/* {
+		reverse_proxy backend:8000
+	}
+	handle /health {
+		reverse_proxy backend:8000
+	}
+	# Everything else is the Next.js app, which calls the API inside Compose.
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

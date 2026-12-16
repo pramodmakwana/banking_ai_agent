@@ -9,7 +9,7 @@ changes are judged by numbers, not impressions.
 > Status: **Feature complete.** Five cooperating agents handle all five case types end to
 > end, with the reviewer web app, the Evaluation Studio, a background worker, Langfuse
 > tracing and an optional AWS deployment, all runnable for free on local models.
-> Deployment: [docs/deploy.md](docs/deploy.md).
+> Deployment: [docs/deploy.md](docs/deploy.md); cheapest AWS option (one server, about USD 4 a month): [docs/deploy-ec2.md](docs/deploy-ec2.md).
 > All customers, documents and policies in this repository are synthetic.
 
 ## Why this project

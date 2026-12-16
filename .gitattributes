@@ -1,0 +1,5 @@
+# Shell scripts and the server setup template must keep Unix line endings,
+# even when checked out on Windows (they run under bash and on Linux).
+*.sh    text eol=lf
+*.tftpl text eol=lf
+Caddyfile text eol=lf

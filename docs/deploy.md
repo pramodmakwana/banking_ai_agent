@@ -6,6 +6,9 @@ Two ways to run the project:
   demo it. Uses local Ollama models.
 - **B. On AWS with Terraform.** Optional. Costs money while it runs (about USD 60 to 90
   a month), and has no Ollama, so it uses rules mode or hosted models.
+- **C. On one AWS server you switch on for demos.** About USD 4 a month for 10 hours of
+  demos, with the same local Ollama models. The cheapest way to show it on AWS:
+  [deploy-ec2.md](deploy-ec2.md).
 
 Before either, merge the pull requests in order: PR 1 (foundations), then PR 2 (MVP),
 then PR 3 (Phase 2), then PR 4 (Phase 3). They are stacked, so each one's base is the
