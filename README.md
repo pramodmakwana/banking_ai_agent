@@ -6,9 +6,10 @@ the relevant bank policy and cites it, proposes actions, and waits for a person 
 approve them. Every stage is measured against a golden dataset, so model and prompt
 changes are judged by numbers, not impressions.
 
-> Status: **Phase 2.** Five cooperating agents handle four case types end to end, with
-> the reviewer web app, the Evaluation Studio, a background worker and Langfuse
-> tracing, all on free local models. See [Roadmap](#roadmap).
+> Status: **Feature complete.** Five cooperating agents handle all five case types end to
+> end, with the reviewer web app, the Evaluation Studio, a background worker, Langfuse
+> tracing and an optional AWS deployment, all runnable for free on local models.
+> Deployment: [docs/deploy.md](docs/deploy.md).
 > All customers, documents and policies in this repository are synthetic.
 
 ## Why this project
@@ -68,7 +69,7 @@ metrics per agent, which agent caused each failure, side-by-side comparison, rep
 | 2 | Expired or missing document | MVP (done) |
 | 3 | Sanctions or PEP screening hit (never auto-cleared) | Phase 2 (done) |
 | 4 | Source of funds or income inconsistency | Phase 2 (done) |
-| 5 | Business onboarding and beneficial ownership | Phase 3 |
+| 5 | Business onboarding and beneficial ownership | Phase 3 (done) |
 
 ## Architecture
 
@@ -115,19 +116,36 @@ and the decision records in [docs/adr](docs/adr).
 
 ## Results
 
-Offline, rules-only configuration on golden set v2 (59 cases across four case types),
+Offline, rules-only configuration on golden set v3 (69 cases across five case types),
 as run in CI:
 
 | Check | Result |
 |---|---|
 | Case pass rate, decision accuracy, discrepancy recall | 100% |
-| Policy retrieval recall at 5 / MRR | 98% / 0.91 |
+| Policy retrieval recall at 5 | 98% |
 | Forbidden tool calls | 0 |
-| Critic fault injection (10 fault types, 286 faults) | 100% caught, 0 false positives |
+| Critic fault injection (10 fault types, 332 faults) | 100% caught, 0 false positives |
 | Text-to-SQL: 15 questions, 8 attack queries | 100% correct, 100% of attacks blocked |
 
 Run the same suite against Ollama, OpenAI or Claude from the Evaluation Studio or with
 `uv run python -m evals.run --config ../evals/configs/<name>.yaml`.
+
+## Five-minute demo
+
+1. Sign in as `analyst@northbridge.example`. The queue is sorted riskiest first.
+2. Open the **date of birth mismatch** case. The passport and application disagree, so
+   the agents escalate: see the findings, the cited policy sections and the proposed
+   compliance ticket. There is no customer email, because that would tip them off.
+3. Open **Agent trace**: the path through the five agents, the SQL the analytics agent
+   ran against case history, and the critic's review. Replay from `assess` with another
+   model to compare.
+4. Open the **source of funds** case with an income gap: the agents hold it and draft a
+   document request. Approve the request as the analyst; the mock document service
+   records it, and the audit trail shows who approved what.
+5. Open the **business** case owned through a nominee company: escalated under KYC-004.
+6. In the **Evaluation Studio**, open a run: scorecards per agent, which agent caused
+   each failure, expected against actual output, and run comparison with a regression
+   gate.
 
 ## Model providers
 
@@ -201,7 +219,7 @@ case, with one observation per agent step and one generation per model call.
 | 0. Foundations (done) | Repository, Docker Compose, provider layer, database schema, audit log, evaluation framework, CI |
 | 1. MVP (done) | Case types 1 and 2 end to end, five agents with supervisor and critic, reviewer app, Evaluation Studio, golden set of 43 cases, CI evaluation gate |
 | 2. Depth (done) | Sanctions and PEP, source of funds, golden set v2, Langfuse, Celery workers, policy versions |
-| 3. Polish | Business onboarding and beneficial ownership, optional Terraform for AWS, demo video |
+| 3. Polish (done) | Business onboarding and beneficial ownership, optional Terraform for AWS, deployment guide |
 
 ## Repository layout
 
@@ -210,7 +228,7 @@ backend/     FastAPI app, agents (app/agent), LLM provider layer, RAG, analytics
              mock bank systems, review service, migrations, tests, eval runner (evals/)
 evals/       Golden datasets, evaluation configs and fixtures
 frontend/    Next.js review app and Evaluation Studio
-infra/       Local OpenTelemetry collector, later Terraform
+infra/       Local OpenTelemetry collector, optional AWS Terraform
 docs/        Architecture notes and decision records
 ```
 
