@@ -22,6 +22,8 @@ class OllamaProvider(LLMProvider):
     @staticmethod
     def _message(msg: ChatMessage) -> dict[str, Any]:
         out: dict[str, Any] = {"role": msg.role.value, "content": msg.content}
+        if msg.images:
+            out["images"] = [i.data_b64 for i in msg.images]
         if msg.role == Role.ASSISTANT and msg.tool_calls:
             out["tool_calls"] = [
                 {"function": {"name": c.name, "arguments": c.arguments}} for c in msg.tool_calls

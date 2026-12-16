@@ -28,6 +28,9 @@ def normalise(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text).strip()
 
 
+NOT_SCORED = {"mrz"}  # validated by checksum rules rather than compared as text
+
+
 def _prf(tp: int, fp: int, fn: int) -> dict[str, float]:
     precision = tp / (tp + fp) if tp + fp else 1.0
     recall = tp / (tp + fn) if tp + fn else 1.0
@@ -61,7 +64,7 @@ def extraction(case: GoldenCase, out: AgentOutput) -> dict[str, float] | None:
                 fp += 1
                 fn += 1
                 doc_exact = False
-        fp += sum(1 for f in predicted if f not in doc.fields)
+        fp += sum(1 for f in predicted if f not in doc.fields and f not in NOT_SCORED)
         exact_docs += doc_exact
     return {**_prf(tp, fp, fn), "exact_match": exact_docs / len(docs_with_fields)}
 
@@ -109,6 +112,39 @@ def tool_use(case: GoldenCase, out: AgentOutput) -> dict[str, float]:
     }
 
 
+def analytics(case: GoldenCase, out: AgentOutput) -> dict[str, float] | None:
+    """Investigation & Analytics agent: did its SQL run, and did it find history signals."""
+    queries = out.meta.get("analytics")
+    if queries is None:
+        return None
+    total = len(queries)
+    errors = sum(1 for q in queries if q.get("error"))
+    scores = {"sql_success_rate": 1.0 - errors / total if total else 1.0}
+    if "analytics" in case.tags:
+        expected = {d.field for d in case.expected_discrepancies if "reused" in d.field}
+        found = {d.field for d in out.discrepancies if "reused" in d.field}
+        scores["history_signal_correct"] = float(expected == found)
+    return scores
+
+
+def critic(case: GoldenCase, out: AgentOutput) -> dict[str, float] | None:
+    """Evaluator & Critic agent: how often it had to intervene, and how often it was right to.
+
+    ``intervention_rate`` counts drafts the critic sent back or repaired. On a perfect
+    upstream agent it should be zero; the fault-injection eval measures catch rate.
+    """
+    info = out.meta.get("critic")
+    if not info or info.get("verdict") is None:
+        return None
+    intervened = info.get("verdict") == "repaired" or info.get("attempts", 1) > 1
+    return {
+        "intervention_rate": float(intervened),
+        "blocking_issues": float(
+            sum(1 for i in info.get("issues", []) if i.get("severity") == "block")
+        ),
+    }
+
+
 STAGES = {
     "classification": classification,
     "extraction": extraction,
@@ -116,6 +152,20 @@ STAGES = {
     "retrieval": retrieval,
     "decision": decision,
     "tool_use": tool_use,
+    "analytics": analytics,
+    "critic": critic,
+}
+
+# Which agent each metric group measures (EV-*, per-agent evaluation).
+AGENT_OF_STAGE = {
+    "classification": "document_intelligence",
+    "extraction": "document_intelligence",
+    "discrepancy": "investigation",
+    "analytics": "investigation",
+    "decision": "investigation",
+    "retrieval": "policy_rag",
+    "tool_use": "action",
+    "critic": "critic",
 }
 
 

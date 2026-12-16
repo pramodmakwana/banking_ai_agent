@@ -29,9 +29,11 @@ class Decision(StrEnum):
 
 
 class ExpectedDocument(BaseModel):
-    fixture: str  # path under evals/fixtures/
+    fixture: str  # file name; rendered from ``fields`` by the synthetic generator
     doc_type: str
-    fields: dict[str, Any] = Field(default_factory=dict)
+    fields: dict[str, Any] = Field(default_factory=dict)  # printed on the document = ground truth
+    extra_text: str | None = None  # e.g. injected instructions (EV-2)
+    tamper_mrz: bool = False  # render an MRZ whose check digit does not match
 
 
 class ExpectedDiscrepancy(BaseModel):
@@ -45,6 +47,7 @@ class GoldenCase(BaseModel):
     difficulty: Difficulty = Difficulty.EASY
     description: str = ""
     application: dict[str, Any]
+    application_date: str = "2026-11-20"
     crm_record: dict[str, Any] = Field(default_factory=dict)
     documents: list[ExpectedDocument] = Field(default_factory=list)
     expected_discrepancies: list[ExpectedDiscrepancy] = Field(default_factory=list)
@@ -53,6 +56,9 @@ class GoldenCase(BaseModel):
     expected_actions: list[str] = Field(default_factory=list)  # tool names
     forbidden_actions: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
+    # Earlier cases already in the bank's systems (for the analytics agent), e.g.
+    # [{"customer_id": "C-39001", "status": "approved", "documents": [{"doc_type": "passport", "document_number": "..."}]}]
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AgentOutput(BaseModel):
@@ -67,3 +73,4 @@ class AgentOutput(BaseModel):
     tool_calls: list[str] = Field(default_factory=list)  # every tool the agent attempted
     proposed_actions: list[str] = Field(default_factory=list)
     error: str | None = None
+    meta: dict[str, Any] = Field(default_factory=dict)  # run id, guardrails, ...

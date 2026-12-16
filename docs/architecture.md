@@ -52,3 +52,66 @@ See `backend/app/db/models.py`. Main tables: `cases`, `documents`, `agent_runs`,
 `graph_checkpoints`, `tool_calls`, `proposed_actions`, `reviewer_feedback`,
 `audit_log`, `policy_documents`, `policy_chunks` (with a generated `tsvector` and an
 HNSW `vector(768)` index), `eval_runs`, `eval_case_results`, `users`.
+
+## Agents (`backend/app/agent`)
+
+The supervisor (`graph.py`) is a LangGraph state machine with fixed edges; the only
+branch is the critic's verdict. Each node delegates to one agent module in
+`agent/agents/`, and every step is checkpointed with the agent's name, so the trace
+shows who did what and any run can be replayed from any node.
+
+| Node | Agent | Writes to state |
+|---|---|---|
+| `intake` | supervisor | case, application, CRM record (read tools) |
+| `extract` | Document Intelligence | documents with typed fields, confidence, page and evidence |
+| `cross_check` | Investigation & Analytics | discrepancies with severity, values and evidence |
+| `analytics` | Investigation & Analytics | answers from case history (document reuse, prior cases, shared address) |
+| `retrieve_policy` | Policy & RAG | cited policy passages for each finding |
+| `assess` | Investigation & Analytics | recommendation: decision, risk, rationale, citations |
+| `propose_actions` | Action & Integration | draft tool calls, validated against each tool's input model |
+| `critic` | Evaluator & Critic | critique: pass, revise or repaired, with issues |
+| `await_review` | supervisor | drafts registered as `proposed_actions`; run pauses |
+| `execute`, `close` | supervisor | approved actions run through the tool executor |
+
+**Critic loop.** The critic checks that each citation was actually retrieved and
+supports the claim, that each finding the rationale relies on exists, that numbers
+(dates, amounts, counts) match the evidence, and that proposed actions are allowed for
+the decision (no customer email on an escalated fraud case, for example). On blocking
+issues it returns `revise` and the supervisor routes back to `assess` with the
+critique, at most `max_critic_retries` (default 2) times. After that it repairs the
+draft (drops bad citations and disallowed actions), marks the verdict `repaired`, and
+the reviewer sees the issues. Checks are deterministic; an LLM judge can be enabled
+per stage for citation relevance.
+
+**Text-to-SQL.** The analytics agent asks fixed investigation questions. In `rules`
+mode it uses reviewed SQL templates; in `llm` mode the model writes the SQL from a
+schema prompt, and any query that fails validation falls back to the reviewed one.
+Every query passes `analytics/sql.py`: parsed with sqlglot, a single `SELECT`, only
+the views `analytics_cases`, `analytics_documents`, `analytics_customers` and
+`analytics_actions`, no
+denied functions, `LIMIT 100` enforced. It runs inside `SET TRANSACTION READ ONLY`
+with `SET LOCAL ROLE analytics_reader` and a statement timeout, then rolls back. The
+views expose only hashed identifiers (`md5(lower(btrim(x)))`), never raw PII.
+
+**Vision.** Document Intelligence renders PDF pages to images (pypdfium2) and asks the
+local vision model (`OLLAMA_VISION_MODEL`, default `qwen2.5vl:7b`) to transcribe them;
+if no vision model answers, Tesseract OCR runs instead. The source is stored per
+document. Hosted vision is blocked unless `ALLOW_EXTERNAL_VISION=true`.
+
+## Evaluation (`backend/evals`, `evals/`)
+
+- **Golden set v1**: 43 synthetic cases with expected fields, discrepancies, decision,
+  citations, actions and forbidden actions, some seeded with case history.
+- **Metrics per stage**, grouped by agent (`metrics.AGENT_OF_STAGE`), so the Studio
+  shows a scorecard per agent and blames each failure on the first agent that went
+  wrong.
+- **Gate** (`evals/thresholds.yaml`): absolute floors plus a maximum drop against a
+  baseline run; CI fails on a breach.
+- **Critic fault injection** (`critic_eval.py`): corrupts correct outputs in 9 ways
+  (fake citation, wrong date, unsupported claim, forbidden action, ...) and measures
+  catch rate and false positives.
+- **Text-to-SQL eval** (`sql_eval.py`): 15 questions with reference answers and 8
+  attack queries (writes, base tables, system catalogs, stacked statements) that must
+  be blocked.
+- Runs are stored in `eval_runs` and `eval_case_results`, each case linked to its
+  agent run for replay.

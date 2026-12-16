@@ -29,6 +29,7 @@ class CaseResult(BaseModel):
     cost_usd: float = 0.0
     latency_ms: float = 0.0
     error: str | None = None
+    output: dict[str, Any] = Field(default_factory=dict)  # what the system returned
 
 
 class RunResult(BaseModel):
@@ -82,6 +83,7 @@ def run_eval(
     dataset_version: str,
     config: dict[str, Any],
     budget_usd: float | None = None,
+    on_case: Callable[[int, int], None] | None = None,
 ) -> RunResult:
     result = RunResult(
         run_id=uuid.uuid4().hex[:12],
@@ -93,7 +95,9 @@ def run_eval(
     )
     run_tracker = UsageTracker(budget_usd=budget_usd)
     latencies: list[float] = []
-    for case in cases:
+    for index, case in enumerate(cases):
+        if on_case:
+            on_case(index, len(cases))
         case_tracker = UsageTracker(budget_usd=budget_usd)
         # Spend so far counts against the run budget.
         case_tracker.calls.extend(run_tracker.calls)
@@ -124,6 +128,7 @@ def run_eval(
                 cost_usd=sum(c.cost_usd or 0.0 for c in new_calls),
                 latency_ms=elapsed,
                 error=output.error,
+                output=output.model_dump(mode="json"),
             )
         )
 

@@ -56,7 +56,22 @@ class AnthropicProvider(LLMProvider):
                 continue
             flush_results()
             if msg.role == Role.USER:
-                out.append({"role": "user", "content": msg.content})
+                if msg.images:
+                    blocks_in: list[dict[str, Any]] = [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": i.media_type,
+                                "data": i.data_b64,
+                            },
+                        }
+                        for i in msg.images
+                    ]
+                    blocks_in.append({"type": "text", "text": msg.content})
+                    out.append({"role": "user", "content": blocks_in})
+                else:
+                    out.append({"role": "user", "content": msg.content})
             elif msg.role == Role.ASSISTANT:
                 if msg.provider_raw_source == self.name and msg.provider_raw is not None:
                     # Replay content blocks (including thinking) unchanged.

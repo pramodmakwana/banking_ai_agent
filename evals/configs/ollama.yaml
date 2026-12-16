@@ -1,0 +1,8 @@
+# Local and free: every LLM stage on Ollama (run `ollama serve` and pull the models first).
+name: ollama-local
+system: agent
+dataset_version: v1
+thresholds: thresholds.yaml
+budget_usd: 0
+agent: {extraction_method: llm, assess_method: llm, propose_method: llm}
+targets: {default: ollama, extract: ollama, assess: ollama, propose: ollama}

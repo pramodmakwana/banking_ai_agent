@@ -40,3 +40,74 @@ def database_url() -> Iterator[str]:
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     yield url
+
+
+WIPE = (
+    "DELETE FROM reviewer_feedback; DELETE FROM proposed_actions; DELETE FROM tool_calls; "
+    "DELETE FROM graph_checkpoints; DELETE FROM eval_case_results; DELETE FROM eval_runs; "
+    "DELETE FROM agent_runs; DELETE FROM case_notes; DELETE FROM documents; DELETE FROM cases; "
+    "DELETE FROM mock_crm_customers; DELETE FROM mock_core_accounts; DELETE FROM idempotency_keys; "
+    "DELETE FROM mock_document_requests; DELETE FROM users"
+)
+
+
+@pytest.fixture
+def api(database_url: str, monkeypatch: pytest.MonkeyPatch):
+    """An app client plus signed-in headers for each role. Tool calls to the mock bank
+    systems go to the same app in-process."""
+    from fastapi.testclient import TestClient
+
+    from app.core.config import get_settings
+    from app.core.security import hash_password
+    from app.db.models import User
+    from app.db.session import get_engine, get_sessionmaker
+
+    monkeypatch.setenv("AGENT_MODE", "rules")
+    monkeypatch.setenv("RAG_USE_VECTOR", "false")
+    monkeypatch.setenv("DOCUMENT_METHOD", "rules")
+    get_settings.cache_clear()
+    get_engine.cache_clear()
+    get_sessionmaker.cache_clear()
+    engine = create_engine(database_url)
+    with engine.begin() as conn:
+        conn.execute(text(WIPE))
+    from app.main import create_app
+
+    app = create_app()
+    import app.tools.executor as executor_mod
+
+    monkeypatch.setattr(
+        executor_mod, "default_http", lambda: TestClient(app, base_url="http://testserver/mock")
+    )
+    with get_sessionmaker()() as db:
+        for email, role in [
+            ("analyst@test.example", "analyst"),
+            ("analyst2@test.example", "analyst"),
+            ("compliance@test.example", "compliance"),
+            ("admin@test.example", "admin"),
+        ]:
+            db.add(
+                User(
+                    email=email,
+                    display_name=role,
+                    role=role,
+                    password_hash=hash_password("pw-123456"),
+                )
+            )
+        db.commit()
+    client = TestClient(app)
+
+    def headers(role: str) -> dict[str, str]:
+        email = {"analyst": "analyst@test.example", "analyst2": "analyst2@test.example"}.get(
+            role, f"{role}@test.example"
+        )
+        token = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "pw-123456"}
+        ).json()["token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    client.headers_for = headers  # type: ignore[attr-defined]
+    yield client
+    get_settings.cache_clear()
+    get_engine.cache_clear()
+    get_sessionmaker.cache_clear()

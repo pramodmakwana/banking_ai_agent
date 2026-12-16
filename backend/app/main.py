@@ -3,14 +3,16 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import cases, health
+from app.api.deps import current_user
+from app.api.routes import agents, auth, cases, documents, evals, health, policies, review, runs
 from app.core.config import get_settings
 from app.core.context import trace_id_var
 from app.core.logging import configure_logging
 from app.core.telemetry import current_trace_id, setup_telemetry
+from app.mock_systems.service import router as mock_router
 
 
 def create_app() -> FastAPI:
@@ -42,8 +44,18 @@ def create_app() -> FastAPI:
         response.headers["x-trace-id"] = trace_id
         return response
 
+    signed_in = [Depends(current_user)]  # SEC-5: everything under /api/v1 except sign-in
     app.include_router(health.router)
-    app.include_router(cases.router)
+    app.include_router(auth.router)
+    app.include_router(cases.router, dependencies=signed_in)
+    app.include_router(policies.router, dependencies=signed_in)
+    app.include_router(documents.router, dependencies=signed_in)
+    app.include_router(documents.public_router)
+    app.include_router(runs.router)
+    app.include_router(review.router)
+    app.include_router(evals.router)
+    app.include_router(agents.router)
+    app.include_router(mock_router)
     setup_telemetry(app, settings)
     return app
 

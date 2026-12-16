@@ -24,6 +24,7 @@ class Stage(StrEnum):
     ASSESS = "assess"
     PROPOSE = "propose"
     JUDGE = "judge"
+    VISION = "vision"
     DEFAULT = "default"
 
 
@@ -37,6 +38,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str = "postgresql+psycopg://bank:bank@localhost:5432/bank"
+
+    storage_backend: str = "local"  # local | s3 (MinIO locally, AWS S3 in the cloud)
+    local_storage_dir: str = ".data/documents"
+    max_upload_bytes: int = 10 * 1024 * 1024  # DI-1
+    document_method: str = "llm"  # llm | rules
 
     s3_endpoint_url: str = "http://localhost:9000"
     s3_access_key: str = "minioadmin"
@@ -55,10 +61,18 @@ class Settings(BaseSettings):
     llm_stage_assess: str | None = None
     llm_stage_propose: str | None = None
     llm_stage_judge: str | None = None
+    llm_stage_vision: str | None = None
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_chat_model: str = "qwen2.5:14b"
     ollama_embed_model: str = "nomic-embed-text"
+    ollama_vision_model: str = "qwen2.5vl:7b"  # or llama3.2-vision
+
+    # ---- Vision (DI-2) ----
+    # Scans and photos go to a vision model first; Tesseract OCR is the fallback.
+    vision_enabled: bool = True
+    # Images cannot be redacted, so sending them to a hosted model is opt-in (SEC-1).
+    allow_external_vision: bool = False
 
     openai_api_key: str | None = None
     openai_chat_model: str = "gpt-5-mini"
@@ -72,6 +86,24 @@ class Settings(BaseSettings):
     embedding_provider: ProviderName = ProviderName.OLLAMA
     embedding_dim: int = 768
 
+    # ---- Retrieval (RAG-2, RAG-3, RAG-5) ----
+    rag_reranker: str = "none"  # none | bge
+    rag_reranker_model: str = "BAAI/bge-reranker-base"
+    rag_top_k: int = 5
+    rag_candidates: int = 25
+    rag_min_similarity: float = 0.5
+
+    # ---- Mock enterprise systems (AX-1, AX-6) ----
+    mock_systems_url: str = "http://localhost:8000/mock"
+    mock_failure_rate: float = 0.0  # share of calls that fail with 503 or a timeout
+    mock_latency_ms: int = 0
+    tool_timeout_seconds: float = 10.0
+
+    # ---- Sign-in (SEC-5) ----
+    # Signs session tokens. The default only works in dev; set AUTH_SECRET anywhere else.
+    auth_secret: str = "dev-only-change-me"
+    auth_token_ttl_minutes: int = 12 * 60
+
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
 
@@ -79,6 +111,13 @@ class Settings(BaseSettings):
     llm_cache_enabled: bool = True
     llm_cache_dir: str = ".data/llm-cache"
     eval_run_budget_usd: float = 2.00
+
+    # ---- Agent (AG-*) ----
+    # "llm" uses the configured models; "rules" runs the deterministic baseline with
+    # no model calls at all (useful for a demo with no LLM available).
+    agent_mode: str = "llm"
+    rag_use_vector: bool = True
+    agent_min_confidence: float = 0.6
 
     # ---- Agent limits (AG-5) ----
     agent_max_steps: int = 25
@@ -103,7 +142,11 @@ class Settings(BaseSettings):
         if override:
             provider_str, _, model = override.partition(":")
             provider = ProviderName(provider_str.strip())
+            if not model.strip() and stage == Stage.VISION and provider == ProviderName.OLLAMA:
+                return provider, self.ollama_vision_model
             return provider, model.strip() or self.default_model_for(provider)
+        if stage == Stage.VISION and self.llm_default_provider == ProviderName.OLLAMA:
+            return ProviderName.OLLAMA, self.ollama_vision_model
         return self.llm_default_provider, self.default_model_for(self.llm_default_provider)
 
 

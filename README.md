@@ -6,8 +6,8 @@ the relevant bank policy and cites it, proposes actions, and waits for a person 
 approve them. Every stage is measured against a golden dataset, so model and prompt
 changes are judged by numbers, not impressions.
 
-> Status: **Phase 0, foundations.** The scaffold, model provider layer, database schema,
-> audit log and evaluation framework are being built. See [Roadmap](#roadmap).
+> Status: **MVP.** Five cooperating agents, the reviewer web app and the Evaluation
+> Studio run end to end on free local models. See [Roadmap](#roadmap).
 > All customers, documents and policies in this repository are synthetic.
 
 ## Why this project
@@ -26,16 +26,38 @@ while staying inside the controls a bank needs:
 - **Evaluation is the centrepiece**: per-stage metrics, model comparison, failure
   analysis, deterministic replay and a CI gate that blocks regressions.
 
-## The six modules
+## Five agents, one supervisor
 
-| Module | What it does |
-|---|---|
-| Document Intelligence | Classifies uploaded documents and extracts typed fields with confidence and source location, then validates them with deterministic rules |
-| AI Investigation Agent | A LangGraph state machine: intake, extract, cross-check, retrieve policy, assess, propose actions, await review, execute, close |
-| Enterprise RAG | Hybrid search (Postgres full-text plus pgvector) with reciprocal rank fusion and a cross-encoder reranker, returning cited policy passages |
-| Action Execution | Mock CRM, core banking, document request and case management systems, exposed as REST services and as MCP tools, with read/write permissions enforced on the server |
-| Human Review | Case queue and case view where a reviewer approves, edits, rejects or escalates each proposed action; corrections feed the golden dataset |
-| AI Evaluation Studio | Runs the golden dataset against any configuration, compares runs side by side (for example OpenAI against Claude), groups failures and replays any case from any step |
+The investigation is split between five specialist agents. A deterministic LangGraph
+supervisor moves one shared case state between them; agents never call each other, so
+every hand-off is visible in the trace and replayable from any step.
+
+| Agent | Job | Techniques |
+|---|---|---|
+| Document Intelligence | Classify each upload and extract typed fields with confidence, page and evidence | Local vision model (Ollama `qwen2.5vl`), Tesseract OCR fallback, structured output, deterministic validators (MRZ checksums, expiry) |
+| Policy & RAG | Find the policy sections that govern each finding and cite them | Postgres full-text plus pgvector, reciprocal rank fusion, reranking, `POLICY#section` citations |
+| Investigation & Analytics | Cross-check documents, application and CRM, query case history, assess risk and recommend a decision | Rule and model cross-checks, read-only text-to-SQL over allow-listed views, structured reasoning |
+| Action & Integration | Draft the follow-up: CRM updates, document requests, tickets, customer emails | MCP and REST tools; writes become proposals and run only after a reviewer approves |
+| Evaluator & Critic | Check the draft before a person sees it: are citations real and relevant, is every claim backed by evidence, do the numbers match, are the actions allowed | Deterministic checks plus an optional model judge; sends the case back to investigation up to twice, then repairs what it can |
+
+```mermaid
+flowchart LR
+    intake --> extract[Document Intelligence]
+    extract --> cross[Cross-check]
+    cross --> analytics[Analytics: text-to-SQL]
+    analytics --> rag[Policy & RAG]
+    rag --> assess[Assess]
+    assess --> propose[Action & Integration: draft]
+    propose --> critic{Evaluator & Critic}
+    critic -- revise, at most 2 times --> assess
+    critic -- pass or repaired --> review[Human review]
+    review -- approved actions only --> execute[Execute tools] --> close
+```
+
+Around the agents sit the **Human Review** app (case queue, evidence, citations,
+approve, edit, reject or escalate each action, four-eyes approval on high-risk cases)
+and the **AI Evaluation Studio** (run the golden set against any model configuration,
+metrics per agent, which agent caused each failure, side-by-side comparison, replay).
 
 ## Case types
 
@@ -52,20 +74,53 @@ while staying inside the controls a bank needs:
 ```mermaid
 flowchart LR
     UI[Next.js review app and Evaluation Studio] --> API[FastAPI backend]
-    API --> G[LangGraph investigation agent]
-    G --> LLM[LLM client: Ollama, OpenAI or Claude per stage]
-    G --> RAG[Hybrid retrieval and reranker]
-    G --> MCP[MCP tool server]
-    MCP --> MOCK[Mock CRM, core banking, document request, case management]
+    API --> SUP[LangGraph supervisor and five agents]
+    SUP --> LLM[LLM client: Ollama, OpenAI or Claude per stage]
+    SUP --> RAG[Hybrid retrieval and reranker]
+    SUP --> SQL[Read-only analytics views]
+    SUP --> MCP[MCP and REST tools]
+    MCP --> MOCK[Mock CRM, core banking, documents, tickets, email]
     RAG --> PG[(Postgres with pgvector)]
+    SQL --> PG
     API --> PG
-    API --> S3[(MinIO or S3 document store)]
-    EV[Evaluation runner] --> G
-    G -. traces .-> OTEL[OpenTelemetry, later Langfuse]
+    API --> S3[(Local disk, MinIO or S3 documents)]
+    EV[Evaluation runner] --> SUP
+    SUP -. traces .-> OTEL[OpenTelemetry]
 ```
 
-The evaluation runner drives the same agent the reviewers use, so every score
-reflects the real flow. Write tools run only after a reviewer approves them.
+The evaluation runner drives the same agents the reviewers use, so every score
+reflects the real flow. More detail in [docs/architecture.md](docs/architecture.md)
+and the decision records in [docs/adr](docs/adr).
+
+### Safety controls
+
+- **Writes need a person.** Agents can only draft actions. A reviewer approves each one;
+  high-risk actions and high-risk cases need two different approvers.
+- **Text-to-SQL cannot leak or change data.** Model-written SQL is parsed and must be a
+  single `SELECT` over allow-listed views that expose hashed identifiers only. It runs
+  in a read-only transaction, under a database role that can read nothing else, with
+  a timeout and a row limit, and is always rolled back.
+- **Documents stay local.** Images go to the local vision model; they are sent to a
+  hosted model only if `ALLOW_EXTERNAL_VISION=true`. Text sent to hosted models has
+  PII replaced with placeholders.
+- **Prompt injection in documents is treated as data**, flagged as a finding and
+  escalated.
+- **Append-only audit log** enforced by a database trigger.
+
+## Results
+
+Offline, rules-only configuration on golden set v1 (43 cases), as run in CI:
+
+| Check | Result |
+|---|---|
+| Case pass rate, decision accuracy, discrepancy recall | 100% |
+| Policy retrieval recall at 5 / MRR | 97% / 0.88 |
+| Forbidden tool calls | 0 |
+| Critic fault injection (9 fault types, 216 faults) | 100% caught, 0 false positives |
+| Text-to-SQL: 15 questions, 8 attack queries | 100% correct, 100% of attacks blocked |
+
+Run the same suite against Ollama, OpenAI or Claude from the Evaluation Studio or with
+`uv run python -m evals.run --config ../evals/configs/<name>.yaml`.
 
 ## Model providers
 
@@ -105,30 +160,41 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/), Node.js 22, and
 # 1. Local models
 ollama pull qwen2.5:14b        # or qwen2.5:7b / llama3.1:8b on smaller machines
 ollama pull nomic-embed-text
+ollama pull qwen2.5vl:7b       # optional: reads scanned documents (Tesseract OCR is the fallback)
 
 # 2. Configuration
 cp .env.example .env           # add OPENAI_API_KEY / ANTHROPIC_API_KEY only when you need them
 
 # 3. Run everything
 docker compose up --build      # API on :8000, web app on :3000
+
+# 4. Demo data (in a second terminal)
+make seed-docker               # users, policies, 12 synthetic cases
+make seed-docker ARGS=--investigate   # also run the agents on every demo case
 ```
 
-To run the backend natively instead: `make infra`, `make migrate`, `make dev-backend`.
-Check the model setup with `make llm-check`.
+Open http://localhost:3000 and sign in as `analyst@northbridge.example` with the
+password `demo-password-1` (set `SEED_PASSWORD` to change it). Other demo users:
+`analyst2@`, `compliance@` and `admin@northbridge.example`.
+
+To run natively instead: `make infra`, `make migrate`, `make seed`, `make dev-backend`
+and `make dev-frontend`. Check the model setup with `make llm-check`, and run every
+offline evaluation with `make eval-all`.
 
 ## Roadmap
 
 | Phase | Scope |
 |---|---|
-| 0. Foundations | Repository, Docker Compose, provider layer, database schema, audit log, evaluation framework, CI |
-| 1. MVP | Case types 1 and 2 end to end, all six modules in a thin version, golden set of 30 to 50 cases, CI evaluation gate |
+| 0. Foundations (done) | Repository, Docker Compose, provider layer, database schema, audit log, evaluation framework, CI |
+| 1. MVP (done) | Case types 1 and 2 end to end, five agents with supervisor and critic, reviewer app, Evaluation Studio, golden set of 43 cases, CI evaluation gate |
 | 2. Depth | Sanctions and PEP, source of funds, Langfuse, Celery workers, first cloud deployment |
 | 3. Polish | Business onboarding and beneficial ownership, optional Terraform for AWS, demo video |
 
 ## Repository layout
 
 ```
-backend/     FastAPI app, LLM provider layer, database models and migrations, tests
+backend/     FastAPI app, agents (app/agent), LLM provider layer, RAG, analytics,
+             mock bank systems, review service, migrations, tests, eval runner (evals/)
 evals/       Golden datasets, evaluation configs and fixtures
 frontend/    Next.js review app and Evaluation Studio
 infra/       Local OpenTelemetry collector, later Terraform

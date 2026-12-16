@@ -21,9 +21,17 @@ class ToolCall(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class ImageInput(BaseModel):
+    """An image for vision models (a scanned ID, a photo of a bill)."""
+
+    media_type: str  # image/png | image/jpeg
+    data_b64: str
+
+
 class ChatMessage(BaseModel):
     role: Role
     content: str = ""
+    images: list[ImageInput] = Field(default_factory=list)
     tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_call_id: str | None = None  # for role=tool
     name: str | None = None  # tool name, for role=tool
@@ -37,8 +45,8 @@ class ChatMessage(BaseModel):
         return cls(role=Role.SYSTEM, content=content)
 
     @classmethod
-    def user(cls, content: str) -> ChatMessage:
-        return cls(role=Role.USER, content=content)
+    def user(cls, content: str, images: list[ImageInput] | None = None) -> ChatMessage:
+        return cls(role=Role.USER, content=content, images=images or [])
 
     @classmethod
     def tool_result(cls, call: ToolCall, content: str) -> ChatMessage:
