@@ -77,6 +77,17 @@ NODES = [
 ]
 COMPLETION_NODES = ["execute", "close"]
 
+# Fields that hold personal data wherever they appear: application, CRM record,
+# owners, extracted document fields and tool arguments.
+_PII_FIELDS: tuple[tuple[str, PiiKind], ...] = (
+    ("full_name", PiiKind.NAME),
+    ("date_of_birth", PiiKind.DOB),
+    ("document_number", PiiKind.DOC_NUMBER),
+    ("address", PiiKind.ADDRESS),
+    ("email", PiiKind.EMAIL),
+    ("phone", PiiKind.PHONE),
+)
+
 __all__ = ["COMPLETION_NODES", "NODES", "AgentLimitExceeded", "Investigator"]
 
 
@@ -190,6 +201,7 @@ class Investigator:
     ) -> AgentRun:
         self._run, self._case = run, case
         self._replay = replay
+        self.vault(state)  # register the application's PII before any tool runs (SEC-1)
         outer = current_tracker.get()
         tracker = UsageTracker(budget_usd=outer.budget_usd if outer else None)
         if outer:
@@ -336,37 +348,39 @@ class Investigator:
         return self._run.id
 
     def vault(self, state: InvestigationState) -> PiiVault:
+        """The case's PII vault, holding every sensitive value known so far (SEC-1, SEC-2).
+
+        Registering a value also adds it to the process-wide list that ``scrub_text``
+        removes from logs and the audit trail, so the vault must know a value before
+        anything containing it is written. It is created when the run starts and topped
+        up on every call: tool results (CRM record, registry owners, extracted documents)
+        add new values as the investigation goes on. ``register`` is idempotent.
+        """
         if self._vault is None:
-            v = PiiVault()
-            app = state.application
-            crm = state.crm_record or {}
-            v.register_many(
-                {
-                    str(x): k
-                    for x, k in [
-                        (app.get("full_name"), PiiKind.NAME),
-                        (crm.get("full_name"), PiiKind.NAME),
-                        (app.get("date_of_birth"), PiiKind.DOB),
-                        (crm.get("date_of_birth"), PiiKind.DOB),
-                        (app.get("address"), PiiKind.ADDRESS),
-                        (crm.get("address"), PiiKind.ADDRESS),
-                        (crm.get("email"), PiiKind.EMAIL),
-                    ]
-                    if x
-                }
-            )
-            for doc in state.documents:
-                for fname, kind in (
-                    ("full_name", PiiKind.NAME),
-                    ("date_of_birth", PiiKind.DOB),
-                    ("document_number", PiiKind.DOC_NUMBER),
-                    ("address", PiiKind.ADDRESS),
-                ):
-                    val = (doc.get("fields", {}).get(fname) or {}).get("value")
-                    if val:
-                        v.register(str(val), kind)
-            self._vault = v
-        return self._vault
+            self._vault = PiiVault()
+        v = self._vault
+        app = state.application or (self._case.application if self._case else None) or {}
+        crm = state.crm_record or {}
+        for src in (app, crm):
+            for fname, kind in _PII_FIELDS:
+                val = src.get(fname)
+                if val:
+                    v.register(str(val), kind)
+        # Owners and UBOs are screened by name and date of birth too (SAN-007 1.1).
+        people = [*app.get("owners", []), *(state.registry_record or {}).get("shareholders", [])]
+        for person in people:
+            if not isinstance(person, dict):
+                continue
+            for fname, kind in (*_PII_FIELDS, ("name", PiiKind.NAME)):
+                val = person.get(fname)
+                if val:
+                    v.register(str(val), kind)
+        for doc in state.documents:
+            for fname, kind in _PII_FIELDS:
+                val = (doc.get("fields", {}).get(fname) or {}).get("value")
+                if val:
+                    v.register(str(val), kind)
+        return v
 
     def tool(
         self,
@@ -377,6 +391,13 @@ class Investigator:
     ) -> dict[str, Any]:
         if state.tool_calls >= state.config.max_tool_calls:
             raise AgentLimitExceeded(f"tool call limit {state.config.max_tool_calls} reached")
+        # The executor writes the arguments to tool_calls and the audit log, which
+        # scrub only values the vault already knows. Register them first (SEC-6).
+        vault = self.vault(state)
+        for fname, kind in _PII_FIELDS:
+            val = args.get(fname)
+            if isinstance(val, str) and val:
+                vault.register(val, kind)
         result = self.executor.execute(
             name,
             args,

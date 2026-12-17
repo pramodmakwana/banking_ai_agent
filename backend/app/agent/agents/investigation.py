@@ -13,7 +13,7 @@ import re
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.agent import policy, prompts
 from app.agent.crosscheck import cross_check as run_cross_check
@@ -270,6 +270,20 @@ class AssessOut(BaseModel):
     summary: str
     citations: list[Citation]
     confidence: float = Field(ge=0, le=1)
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _as_fraction(cls, v: Any) -> Any:
+        """Accept a percentage (some models answer 85, 100 or "85%"): scale to 0-1."""
+        if isinstance(v, str):
+            text = v.strip().rstrip("%").strip()
+            try:
+                v = float(text)
+            except ValueError:
+                return v
+        if isinstance(v, int | float) and not isinstance(v, bool) and 1 < v <= 100:
+            return v / 100
+        return v
 
 
 def _rules_summary(state: InvestigationState, decision: Decision) -> str:

@@ -290,3 +290,67 @@ def test_business_cases_end_to_end(sessions, settings: Settings) -> None:
         assert sorted(d.field for d in out.discrepancies) == sorted(
             d.field for d in case.expected_discrepancies
         ), key
+
+
+def test_audit_log_never_holds_raw_pii(sessions, settings: Settings, monkeypatch) -> None:
+    """Screening arguments (name, date of birth) are scrubbed in the audit log (SEC-1, SEC-6).
+
+    Regression: the vault used to be created lazily after screening had already run,
+    so ``sanctions.screen`` arguments reached the audit log unscrubbed. The process-wide
+    registry is cleared first so values registered by earlier tests cannot hide the leak.
+    """
+    from app.db.models import ToolCallRecord
+    from app.security import pii
+
+    monkeypatch.setattr(pii, "_registered_values", set())
+    system = AgentSystem(RULES, sessions, fake_llm(settings), tag="t12")
+    for key, version in [("IDM-CLEAN-1", "v1"), ("UBO-CLEAN-1", "v3")]:
+        case = next(c for c in load_golden(version) if c.case_key == key)
+        out = system(case)
+        assert out.error is None, (key, out.error)
+        assert "sanctions.screen" in out.tool_calls, key
+        sensitive = [
+            str(case.application[k])
+            for k in ("full_name", "date_of_birth", "address")
+            if case.application.get(k)
+        ]
+        sensitive += [
+            str(o[k])
+            for o in case.application.get("owners", [])
+            for k in ("full_name", "date_of_birth")
+            if o.get(k)
+        ]
+        assert sensitive, key
+        with sessions() as db:
+            run = db.get(AgentRun, out.meta["run_id"])
+            assert run is not None
+            events = db.scalars(select(AuditEvent).where(AuditEvent.case_id == run.case_id)).all()
+            screened = [e for e in events if (e.payload or {}).get("tool") == "sanctions.screen"]
+            assert screened, key
+            audit_text = json.dumps([e.payload for e in events], default=str)
+            leaked = [v for v in sensitive if v in audit_text]
+            assert not leaked, (key, leaked)
+            # The tool still received the real values: only the record is scrubbed.
+            calls = db.scalars(
+                select(ToolCallRecord).where(
+                    ToolCallRecord.run_id == run.id,
+                    ToolCallRecord.tool_name == "sanctions.screen",
+                )
+            ).all()
+            assert calls and calls[0].status == "ok", key
+
+
+def test_assess_accepts_confidence_as_percentage() -> None:
+    """Some models answer confidence 0-100 (qwen2.5 returns 100); scale it to 0-1."""
+    from pydantic import ValidationError
+
+    from app.agent.agents.investigation import AssessOut
+
+    base = {"risk_rating": "low", "decision": "approve", "summary": "s", "citations": []}
+    assert AssessOut.model_validate({**base, "confidence": 100}).confidence == 1.0
+    assert AssessOut.model_validate({**base, "confidence": 85}).confidence == 0.85
+    assert AssessOut.model_validate({**base, "confidence": "90%"}).confidence == 0.9
+    assert AssessOut.model_validate({**base, "confidence": 0.7}).confidence == 0.7
+    assert AssessOut.model_validate({**base, "confidence": 1}).confidence == 1.0
+    with pytest.raises(ValidationError):
+        AssessOut.model_validate({**base, "confidence": 150})
