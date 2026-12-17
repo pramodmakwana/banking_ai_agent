@@ -286,6 +286,20 @@ class AssessOut(BaseModel):
         return v
 
 
+_CITATION_RE = re.compile(r"\b[A-Z]{2,5}-\d{3}#\d+(?:\.\d+)*")
+
+
+def _citations_from_text(text: str, passages: list[dict[str, Any]]) -> list[Citation]:
+    """Policy sections named in ``text`` that are among the retrieved ``passages``."""
+    by_id = {p["citation"]: p for p in passages}
+    out: list[Citation] = []
+    for ref in dict.fromkeys(m.rstrip(".") for m in _CITATION_RE.findall(text or "")):
+        if ref in by_id:
+            claim = by_id[ref].get("heading_path", "").split(" > ")[-1] or ref
+            out.append(Citation(citation=ref, claim=claim))
+    return out
+
+
 def _rules_summary(state: InvestigationState, decision: Decision) -> str:
     if not state.discrepancies:
         return "All identity attributes match across the application, documents and CRM, and all documents are valid."
@@ -361,6 +375,14 @@ def assess(rt: Runtime, state: InvestigationState) -> dict[str, Any]:
                 citations.append(c)
             else:
                 guardrails.append(f"dropped citation {c.citation}: not among retrieved passages")
+        if not out.citations:
+            # Small models often name the policy in the summary but leave the list empty.
+            # Take only sections that were actually retrieved (RAG-4).
+            citations = _citations_from_text(summary, state.passages)
+            if citations:
+                guardrails.append(
+                    "citations taken from the summary: " + ", ".join(c.citation for c in citations)
+                )
     else:
         decision, risk, confidence = rules_dec, rules_risk, 1.0
         summary = _rules_summary(state, rules_dec)

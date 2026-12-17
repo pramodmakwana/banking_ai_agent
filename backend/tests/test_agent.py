@@ -354,3 +354,20 @@ def test_assess_accepts_confidence_as_percentage() -> None:
     assert AssessOut.model_validate({**base, "confidence": 1}).confidence == 1.0
     with pytest.raises(ValidationError):
         AssessOut.model_validate({**base, "confidence": 150})
+
+
+def test_citations_recovered_from_summary_only_if_retrieved() -> None:
+    """A model that names sections in its summary but returns no citations (RAG-4)."""
+    from app.agent.agents.investigation import _citations_from_text
+
+    passages = [
+        {"citation": "KYC-001#3.3", "heading_path": "KYC-001 > 3 > Date of birth mismatch"},
+        {"citation": "ESC-005#1.1", "heading_path": "ESC-005 > 1 > Mandatory escalation"},
+    ]
+    text = (
+        "Escalate as per KYC-001#3.3 and ESC-005#1.1. See also AML-999#1.2, and again KYC-001#3.3."
+    )
+    got = _citations_from_text(text, passages)
+    assert [c.citation for c in got] == ["KYC-001#3.3", "ESC-005#1.1"]
+    assert got[0].claim == "Date of birth mismatch"
+    assert _citations_from_text("no sections here", passages) == []
