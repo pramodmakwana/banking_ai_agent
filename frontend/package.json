@@ -23,6 +23,6 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.2",
     "tailwindcss": "4.3.3",
-    "typescript": "^7"
+    "typescript": "^5"
   }
 }
