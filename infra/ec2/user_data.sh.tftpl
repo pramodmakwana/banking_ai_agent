@@ -49,6 +49,7 @@ setenv() {
   if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else echo "$1=$2" >> .env; fi
 }
 setenv AUTH_SECRET "$(openssl rand -hex 32)"
+setenv DB_PASSWORD "$(openssl rand -hex 24)"
 setenv SEED_PASSWORD "${demo_password}"
 setenv LLM_DEFAULT_PROVIDER ollama
 setenv OLLAMA_CHAT_MODEL "${chat_model}"

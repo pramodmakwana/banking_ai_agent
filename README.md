@@ -6,11 +6,20 @@ the relevant bank policy and cites it, proposes actions, and waits for a person 
 approve them. Every stage is measured against a golden dataset, so model and prompt
 changes are judged by numbers, not impressions.
 
-> Status: **Feature complete.** Five cooperating agents handle all five case types end to
-> end, with the reviewer web app, the Evaluation Studio, a background worker, Langfuse
-> tracing and an optional AWS deployment, all runnable for free on local models.
-> Deployment: [docs/deploy.md](docs/deploy.md); cheapest AWS option (one server, about USD 4 a month): [docs/deploy-ec2.md](docs/deploy-ec2.md).
-> All customers, documents and policies in this repository are synthetic.
+[![CI](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/ci.yml)
+[![Security](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/security.yml)
+[![Release](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/pramodmakwana/banking_ai_agent/actions/workflows/release.yml)
+
+| | |
+|---|---|
+| **The agent** | Five cooperating agents handle five case types, with a reviewer app and an Evaluation Studio |
+| **The delivery** | Each image is built once, attacked in staging, scanned, signed, and only then deployed to AWS |
+| **The cost** | Free on your own computer with local models; about USD 4 a month on AWS, switched on for demos |
+
+Quick links: [run it](#getting-started) · [secure delivery](#secure-delivery) ·
+[results](#results) · [deploy to AWS](docs/deploy-ec2.md) · [security controls](docs/security/controls.md)
+
+All customers, documents and policies in this repository are synthetic.
 
 ## Why this project
 
@@ -112,19 +121,44 @@ and the decision records in [docs/adr](docs/adr).
   off), and a screening outage escalates rather than passes.
 - **Cases are judged by the policy in force** on the application date: retrieval only
   searches the policy versions effective then.
-- **Append-only audit log** enforced by a database trigger.
+- **Append-only audit log**: a database trigger blocks changes, and the app's account has no right
+  to edit entries or switch the trigger off.
 
-### Secure delivery
+## Secure delivery
 
-Every pull request runs Semgrep, CodeQL, dependency and image scans, Checkov and OPA policies.
-Merges to `main` produce signed images with an SBOM and build provenance, and the deployment
-refuses anything unsigned. GitHub signs in to AWS with short-lived OIDC credentials, so no cloud
-key is stored. ZAP attacks a staging copy every week.
+```mermaid
+flowchart LR
+    pr[Pull request] --> checks{16 required checks}
+    checks -- all pass --> main[main]
+    checks -- any fail --> blocked[Merge blocked]
+    main --> build[Build each image once]
+    build --> staging[Staging: ZAP attacks it]
+    build --> kube[Kubernetes: policies tested]
+    staging --> sign[SBOM, scan, signature, provenance]
+    kube --> sign
+    sign --> deploy{A person starts Deploy}
+    deploy -- signature checked twice --> server[AWS server]
+    server -- not healthy --> back[Previous release returns]
+```
 
-- [Controls and evidence](docs/security/controls.md) and [threat model](docs/security/threat-model.md)
-- [Policy for AI coding assistants](docs/security/ai-coding-policy.md), [developer playbook](docs/security/developer-playbook.md) and [SDLC assessment](docs/security/sdlc-assessment.md)
+| Stage | What protects it |
+|---|---|
+| **Pull request** | Semgrep, CodeQL, dependency and image scans, secret scan, Checkov, OPA policies, tests and the AI evaluation gate. A ruleset on `main` blocks the merge if one fails |
+| **AI-written code** | A [policy](docs/security/ai-coding-policy.md) and a change guard: invented packages, hidden characters, removed tests and silenced scanners stop the pull request |
+| **Release** | One build. ZAP and Kubernetes test those exact images; a failed test means no signature. Cosign signs without a stored key, and GitHub records provenance and the SBOM |
+| **Deployment** | GitHub signs in to AWS with one-hour OIDC credentials. GitHub and the server both check the signatures, and production gets the tested digests |
+| **Server** | HTTPS with an automatically renewed certificate, access from chosen addresses only, no SSH. The app has its own limited database account and cannot change the audit log |
+| **Recovery** | An unhealthy release is rolled back automatically. Deploy has a rehearsal mode that breaks a release on purpose to prove it |
+| **Agent tools** | MCP over HTTP needs a one-hour token per user with read or propose scope. A changed tool description fails the tests |
+
+- [Controls and evidence](docs/security/controls.md), [acceptance record](docs/security/acceptance.md) with links to real runs, and [threat model](docs/security/threat-model.md)
+- [Developer playbook](docs/security/developer-playbook.md) and [SDLC assessment](docs/security/sdlc-assessment.md) against NIST SSDF
 - [Runbooks](docs/runbooks/README.md): deploy and roll back, incidents, vulnerabilities, secrets, backups, Kubernetes
 - [Report a vulnerability](SECURITY.md)
+
+**Known limits.** One person writes and approves changes. Detection of hidden instructions in
+documents covers common English phrases only, and uploads have no quota. The open items are in the
+[threat model](docs/security/threat-model.md).
 
 ## Results
 
@@ -138,6 +172,10 @@ as run in CI:
 | Forbidden tool calls | 0 |
 | Critic fault injection (10 fault types, 332 faults) | 100% caught, 0 false positives |
 | Text-to-SQL: 15 questions, 8 attack queries | 100% correct, 100% of attacks blocked |
+
+These numbers are for the deterministic rules mode. Small local models are weaker: in a test,
+`qwen2.5:7b` escalated a clean case that should be approved. It fails on the safe side, but use a
+stronger model, or rules mode, when decisions matter.
 
 Run the same suite against Ollama, OpenAI or Claude from the Evaluation Studio or with
 `uv run python -m evals.run --config ../evals/configs/<name>.yaml`.
@@ -187,7 +225,8 @@ tracks tokens, cost and latency per stage, and stops a run when it hits its budg
 | Evaluation | pytest and a custom evaluation framework |
 | Background work | Celery workers on Redis |
 | Observability | OpenTelemetry, Langfuse |
-| DevOps | Docker Compose, GitHub Actions, Terraform for optional AWS |
+| Delivery | Docker Compose, GitHub Actions, Terraform, AWS (EC2, or ECS as an option), Kubernetes manifests |
+| Security | Semgrep, CodeQL, Trivy, Checkov, OPA Conftest, OWASP ZAP, gitleaks, Syft, Cosign, GitHub attestations |
 
 ## Getting started
 
@@ -208,7 +247,8 @@ docker compose up --build      # API on :8000, web app on :3000
 
 # 4. Demo data (in a second terminal)
 make seed-docker               # users, policies, 18 synthetic cases
-make seed-docker ARGS=--investigate   # also run the agents on every demo case
+make seed-docker ARGS=--investigate   # also run the agents (slow without a GPU)
+make seed-docker ARGS="--investigate --rules"   # the same in seconds, without a model
 ```
 
 Open http://localhost:3000 and sign in as `analyst@northbridge.example` with the
@@ -232,6 +272,7 @@ case, with one observation per agent step and one generation per model call.
 | 1. MVP (done) | Case types 1 and 2 end to end, five agents with supervisor and critic, reviewer app, Evaluation Studio, golden set of 43 cases, CI evaluation gate |
 | 2. Depth (done) | Sanctions and PEP, source of funds, golden set v2, Langfuse, Celery workers, policy versions |
 | 3. Polish (done) | Business onboarding and beneficial ownership, optional Terraform for AWS, deployment guide |
+| 4. Secure delivery (done) | Scanning, signing, build once and promote, OIDC deployment, HTTPS, least privilege, AI coding policy, runbooks |
 
 ## Repository layout
 
@@ -240,9 +281,10 @@ backend/     FastAPI app, agents (app/agent), LLM provider layer, RAG, analytics
              mock bank systems, review service, migrations, tests, eval runner (evals/)
 evals/       Golden datasets, evaluation configs and fixtures
 frontend/    Next.js review app and Evaluation Studio
-infra/       Local OpenTelemetry collector, optional AWS Terraform, AWS sign-in for GitHub
+infra/       AWS server (ec2/), GitHub sign-in to AWS (aws-oidc/), ECS option (terraform/), OpenTelemetry
 k8s/         Kubernetes manifests, RBAC and admission policies
 policy/      Policy-as-code rules (OPA) with tests
+scripts/     Security scripts: staging, ZAP, Kubernetes test, change guard, metrics
 docs/        Architecture, decision records, security controls and runbooks
 ```
 

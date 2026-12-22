@@ -1,5 +1,21 @@
-# Single public entry point for the EC2 deployment (docs/deploy-ec2.md).
-:80 {
+# Single public entry point for the EC2 deployment (docs/deploy-ec2.md). caddy-start.sh sets SITE_IP.
+{
+	# Browsers send no server name when the address is an IP.
+	default_sni {$SITE_IP}
+}
+
+# Port 80 only answers Let's Encrypt and redirects to HTTPS; Caddy adds both by itself.
+https://{$SITE_IP} {
+	tls {
+		# Free certificate for an IP address: valid for 6 days, renewed automatically.
+		issuer acme {
+			dir {$ACME_DIRECTORY}
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+		# If Let's Encrypt cannot reach port 80: still encrypted, but the browser warns.
+		issuer internal
+	}
 	encode gzip
 	# Signed document links and the health check go straight to the API.
 	handle /api/v1/documents/raw/* {

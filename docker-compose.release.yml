@@ -2,5 +2,6 @@
 # infra/aws-oidc/deploy.sh sets both variables, with digests, after checking signatures.
 services:
   backend: { image: "${BACKEND_IMAGE:?set by the deploy script}", build: !reset null }
+  migrate: { image: "${BACKEND_IMAGE:?set by the deploy script}", build: !reset null }
   worker: { image: "${BACKEND_IMAGE:?set by the deploy script}", build: !reset null }
   frontend: { image: "${FRONTEND_IMAGE:?set by the deploy script}", build: !reset null }

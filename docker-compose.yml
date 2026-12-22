@@ -19,7 +19,8 @@ services:
       POSTGRES_PASSWORD: bank
       POSTGRES_DB: bank
     ports: ["127.0.0.1:5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    # The shared socket lets `migrate` in as the superuser without a password. Nothing else mounts it.
+    volumes: [pgdata:/var/lib/postgresql/data, pgsocket:/var/run/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bank -d bank"]
       interval: 5s
@@ -51,12 +52,28 @@ services:
     security_opt: ["no-new-privileges:true"]
     ports: ["127.0.0.1:6379:6379"]
 
+  # Runs once per start: migrations, then the app's own limited account (backend/app/db/roles.py).
+  migrate:
+    <<: *hardened
+    healthcheck: { disable: true }
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: ["sh", "-c", "alembic upgrade head && python -m app.db.roles"]
+    network_mode: none
+    environment:
+      DATABASE_URL: postgresql+psycopg://bank@/bank?host=/var/run/postgresql
+      DB_PASSWORD: ${DB_PASSWORD:-bank_app}
+      # true: the superuser has no password, so it only works through the socket (always on the server).
+      DB_ADMIN_LOCK: ${DB_ADMIN_LOCK:-false}
+    volumes: [pgsocket:/var/run/postgresql]
+    depends_on:
+      postgres: { condition: service_healthy }
+
   backend:
     <<: *hardened
     build: { context: ., dockerfile: backend/Dockerfile }
     env_file: [.env]
     environment: &backend-env
-      DATABASE_URL: postgresql+psycopg://bank:bank@postgres:5432/bank
+      DATABASE_URL: postgresql+psycopg://bank_app:${DB_PASSWORD:-bank_app}@postgres:5432/bank
       S3_ENDPOINT_URL: http://minio:9000
       # Ollama runs on the host machine, not in Compose.
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
@@ -70,6 +87,7 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
     ports: ["127.0.0.1:8000:8000"]
 
@@ -103,4 +121,5 @@ volumes:
   appdata:
   evalruns:
   pgdata:
+  pgsocket:
   miniodata:
