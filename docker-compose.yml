@@ -1,13 +1,24 @@
 name: banking-ai-agent
 
+# Container hardening shared by the app services (docs/security/controls.md): read-only
+# root filesystem, no Linux capabilities, no privilege escalation, a process limit.
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+  tmpfs: [/tmp]
+
+# Ports are published on 127.0.0.1 only, so nothing here is reachable from the network.
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_USER: bank
       POSTGRES_PASSWORD: bank
       POSTGRES_DB: bank
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bank -d bank"]
@@ -17,29 +28,31 @@ services:
 
   # Optional S3-compatible storage. The app stores documents on a local volume by
   # default (STORAGE_BACKEND=local), so MinIO only starts with `--profile s3`.
-  # MinIO no longer publishes minio/minio on Docker Hub; set MINIO_IMAGE to an image you trust.
+  # MinIO no longer publishes minio/minio on Docker Hub, so set MINIO_IMAGE to an image you trust before using the profile.
   minio:
-    image: ${MINIO_IMAGE:-minio/minio:latest}
+    image: ${MINIO_IMAGE:-minio-image-not-set}
     profiles: ["s3"]
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["9000:9000", "9001:9001"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
     volumes: [miniodata:/data]
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:latest
+    image: otel/opentelemetry-collector-contrib@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes: [./infra/otel/collector.yaml:/etc/otelcol/config.yaml:ro]
-    ports: ["4317:4317", "4318:4318"]
+    ports: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318"]
     profiles: ["observability"]
 
   redis:
-    image: redis:7-alpine
-    ports: ["6379:6379"]
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:6379:6379"]
 
   backend:
+    <<: *hardened
     build: { context: ., dockerfile: backend/Dockerfile }
     env_file: [.env]
     environment: &backend-env
@@ -53,25 +66,29 @@ services:
       WORKER_MODE: celery
       REDIS_URL: redis://redis:6379/0
       MOCK_SYSTEMS_URL: http://backend:8000/mock
-    volumes: [documents:/data/documents]
+    volumes: [documents:/data/documents, appdata:/app/backend/.data, evalruns:/app/evals/runs]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
 
   worker:
+    <<: *hardened
+    healthcheck: { disable: true } # no HTTP port to check
     build: { context: ., dockerfile: backend/Dockerfile }
     command: ["celery", "-A", "app.worker", "worker", "--loglevel=info", "--concurrency=2"]
     env_file: [.env]
     environment: *backend-env
-    volumes: [documents:/data/documents]
+    volumes: [documents:/data/documents, appdata:/app/backend/.data, evalruns:/app/evals/runs]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       backend: { condition: service_started }
       redis: { condition: service_started }
 
   frontend:
+    <<: *hardened
+    tmpfs: [/tmp, "/app/.next/cache:uid=1000"]
     build: ./frontend
     environment:
       # The Next.js server calls the API over the Compose network.
@@ -79,9 +96,11 @@ services:
       # Links the browser opens directly (signed document links).
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
     depends_on: [backend]
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
 
 volumes:
   documents:
+  appdata:
+  evalruns:
   pgdata:
   miniodata:

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.audit import service as audit
 from app.core.config import get_settings
 from app.db.models import ActorType, Case, ProposedAction, ToolCallRecord
+from app.mock_systems.service import service_headers
 from app.tools.base import (
     Actor,
     ActorKind,
@@ -69,7 +70,9 @@ class ToolResult(BaseModel):
 @lru_cache
 def default_http() -> httpx.Client:
     s = get_settings()
-    return httpx.Client(base_url=s.mock_systems_url, timeout=s.tool_timeout_seconds)
+    return httpx.Client(
+        base_url=s.mock_systems_url, timeout=s.tool_timeout_seconds, headers=service_headers()
+    )
 
 
 class ToolExecutor:

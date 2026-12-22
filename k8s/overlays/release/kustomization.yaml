@@ -1,0 +1,15 @@
+# Signed release images. Replace both digests with the ones from the Release workflow summary:
+#   kustomize edit set image banking-ai-agent-backend=ghcr.io/pramodmakwana/banking-ai-agent-backend@sha256:...
+# Postgres and Redis are expected as managed services: set their addresses in banking-secrets
+# and banking-config, and adjust the backend-egress network policy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: banking
+resources: [../../base]
+images:
+  - name: banking-ai-agent-backend
+    newName: ghcr.io/pramodmakwana/banking-ai-agent-backend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: banking-ai-agent-frontend
+    newName: ghcr.io/pramodmakwana/banking-ai-agent-frontend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

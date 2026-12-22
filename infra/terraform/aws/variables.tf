@@ -11,9 +11,9 @@ variable "region" {
 }
 
 variable "image_tag" {
-  description = "Tag of the backend and frontend images pushed to ECR."
+  description = "Tag of the backend and frontend images pushed to ECR. Tags are immutable, so use a new one for every build."
   type        = string
-  default     = "latest"
+  default     = "v1"
 }
 
 variable "certificate_arn" {

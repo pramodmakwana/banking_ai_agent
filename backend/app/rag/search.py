@@ -173,5 +173,8 @@ def default_config() -> SearchConfig:
 
     s = get_settings()
     return SearchConfig(
-        k=s.rag_top_k, candidates=s.rag_candidates, min_similarity=s.rag_min_similarity
+        k=s.rag_top_k,
+        candidates=s.rag_candidates,
+        min_similarity=s.rag_min_similarity,
+        use_vector=s.rag_use_vector,
     )

@@ -1,0 +1,14 @@
+# Plain settings. AUTH_SECRET and DATABASE_URL come from the Secret `banking-secrets`,
+# which is created on the cluster and never committed (docs/runbooks/kubernetes.md).
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: banking-config }
+data:
+  ENVIRONMENT: production
+  AGENT_MODE: rules
+  DOCUMENT_METHOD: rules
+  RAG_USE_VECTOR: "false"
+  WORKER_MODE: celery
+  REDIS_URL: redis://redis:6379/0
+  MOCK_SYSTEMS_URL: http://api:8000/mock
+  LOCAL_STORAGE_DIR: /data/documents

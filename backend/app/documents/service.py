@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import uuid
 from datetime import date
 
@@ -26,6 +27,14 @@ ALLOWED_TYPES = {"application/pdf", "image/png", "image/jpeg", "text/plain"}
 
 class UploadRejected(ValueError):
     pass
+
+
+def safe_filename(name: str) -> str:
+    """The last path segment with only harmless characters, so an uploaded name can never
+    choose where the file is stored (TM-04)."""
+    base = re.split(r"[\\/]", name)[-1]
+    cleaned = re.sub(r"[^A-Za-z0-9._ -]+", "_", base).strip(". ")
+    return cleaned[-120:] or "upload"
 
 
 def analyze(
@@ -82,6 +91,7 @@ def ingest_upload(
         raise UploadRejected(f"unsupported file type {mime_type}")
     if len(data) > max_bytes:
         raise UploadRejected(f"file is larger than {max_bytes // (1024 * 1024)} MB")
+    filename = safe_filename(filename)
     sha = hashlib.sha256(data).hexdigest()
     key = f"cases/{case.id}/{uuid.uuid4().hex}-{filename}"
     (storage or get_storage()).put(key, data, mime_type)

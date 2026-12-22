@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,9 @@ class Stage(StrEnum):
     JUDGE = "judge"
     VISION = "vision"
     DEFAULT = "default"
+
+
+DEV_AUTH_SECRET = "dev-only-change-me"
 
 
 class Settings(BaseSettings):
@@ -100,9 +104,13 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = 10.0
 
     # ---- Sign-in (SEC-5) ----
-    # Signs session tokens. The default only works in dev; set AUTH_SECRET anywhere else.
-    auth_secret: str = "dev-only-change-me"
+    # Signs session tokens. The app refuses to start outside dev with the default or a
+    # short value (TM-02).
+    auth_secret: str = DEV_AUTH_SECRET
     auth_token_ttl_minutes: int = 12 * 60
+    # Failed sign-ins allowed per email address in the window before a 429 (TM-05).
+    login_max_failures: int = 10
+    login_window_minutes: int = 15
 
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
@@ -136,6 +144,16 @@ class Settings(BaseSettings):
     langfuse_project_id: str | None = None
 
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+
+    @model_validator(mode="after")
+    def _require_real_secret(self) -> Self:
+        if self.environment != "dev" and (
+            self.auth_secret == DEV_AUTH_SECRET or len(self.auth_secret) < 32
+        ):
+            raise ValueError(
+                "AUTH_SECRET must be a random value of at least 32 characters outside dev"
+            )
+        return self
 
     def default_model_for(self, provider: ProviderName) -> str:
         return {

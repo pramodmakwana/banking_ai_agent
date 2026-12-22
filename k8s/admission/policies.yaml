@@ -1,0 +1,45 @@
+# Admission policies built into Kubernetes 1.30+, so there is nothing to install. They add to
+# the "restricted" Pod Security profile and apply to namespaces labelled
+# banking.example/admission=enforce.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: banking-pod-hardening }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([])
+    - name: images
+      expression: >-
+        variables.containers.map(c, c.image) + object.spec.?ephemeralContainers.orValue([]).map(c, c.image)
+    - name: localAllowed
+      expression: >-
+        namespaceObject.metadata.?labels[?"banking.example/local-images"].orValue("") == "allow"
+  validations:
+    - expression: >-
+        variables.containers.all(c, c.?securityContext.?readOnlyRootFilesystem.orValue(false))
+      message: Every container needs securityContext.readOnlyRootFilesystem = true.
+    - expression: >-
+        variables.containers.all(c, has(c.resources) && has(c.resources.limits) && "memory" in c.resources.limits)
+      message: Every container needs a memory limit.
+    - expression: >-
+        object.spec.?automountServiceAccountToken.orValue(true) == false
+      message: Set automountServiceAccountToken to false; the app does not call the Kubernetes API.
+    - expression: >-
+        variables.images.all(i,
+          (i.matches("^(ghcr\\.io/pramodmakwana/banking-ai-agent-(backend|frontend)|pgvector/pgvector|redis)(:[a-zA-Z0-9._-]+)?@sha256:[0-9a-f]{64}$"))
+          || (variables.localAllowed && i.matches("^localhost/banking-ai-agent-(backend|frontend):local$")))
+      message: Images must be this project's, or the approved Postgres and Redis, pinned by sha256 digest.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: banking-pod-hardening }
+spec:
+  policyName: banking-pod-hardening
+  validationActions: [Deny, Audit]
+  matchResources:
+    namespaceSelector: { matchLabels: { banking.example/admission: enforce } }

@@ -34,8 +34,9 @@ def app_client(database_url: str) -> TestClient:
     get_engine.cache_clear()
     get_sessionmaker.cache_clear()
     from app.main import create_app
+    from app.mock_systems.service import service_headers
 
-    client = TestClient(create_app(), base_url="http://testserver/mock")
+    client = TestClient(create_app(), base_url="http://testserver/mock", headers=service_headers())
     return client
 
 

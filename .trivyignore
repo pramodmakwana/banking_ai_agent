@@ -1,0 +1,3 @@
+# Accepted vulnerabilities. Every entry needs a reason, an owner and an expiry date, e.g.
+#   # Not reachable: we never parse FTP URLs. Owner: pramodmakwana
+#   CVE-2026-00000 exp:2027-03-31

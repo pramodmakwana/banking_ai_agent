@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.security import check_service_token, service_token
 from app.db.models import (
     IdempotencyRecord,
     MockCoreAccount,
@@ -41,7 +42,28 @@ async def chaos(request: Request) -> None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "upstream temporarily unavailable")
 
 
-router = APIRouter(prefix="/mock", tags=["mock systems"], dependencies=[Depends(chaos)])
+SERVICE = "mock-systems"
+SERVICE_TOKEN_HEADER = "X-Service-Token"
+
+
+def require_service_token(
+    token: Annotated[str | None, Header(alias=SERVICE_TOKEN_HEADER)] = None,
+) -> None:
+    """Only the tool executor may call the bank systems, so nobody can skip human
+    approval and the audit log by calling them directly (TM-01, SEC-4)."""
+    if not check_service_token(SERVICE, token):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "service token required")
+
+
+def service_headers() -> dict[str, str]:
+    return {SERVICE_TOKEN_HEADER: service_token(SERVICE)}
+
+
+router = APIRouter(
+    prefix="/mock",
+    tags=["mock systems"],
+    dependencies=[Depends(require_service_token), Depends(chaos)],
+)
 IdemKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 

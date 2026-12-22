@@ -87,12 +87,15 @@ resource "aws_iam_instance_profile" "server" {
 }
 
 resource "aws_instance" "server" {
+  #checkov:skip=CKV_AWS_88:The only server; the security group allows port 80 from chosen addresses only
+  #checkov:skip=CKV_AWS_126:Detailed monitoring is billed; the idle alarm works on basic metrics
   ami                                  = data.aws_ssm_parameter.ubuntu.value
   instance_type                        = var.instance_type
   subnet_id                            = data.aws_subnet.default.id
   vpc_security_group_ids               = [aws_security_group.web.id]
   iam_instance_profile                 = aws_iam_instance_profile.server.name
   associate_public_ip_address          = true
+  ebs_optimized                        = true
   instance_initiated_shutdown_behavior = "stop"
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {

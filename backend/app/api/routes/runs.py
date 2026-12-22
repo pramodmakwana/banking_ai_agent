@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.agent.factory import build_investigator, default_agent_config
+from app.agent.factory import build_investigator, reviewer_config
 from app.agent.graph import NODES
 from app.api.deps import Reviewer
 from app.core.config import get_settings
@@ -152,7 +152,7 @@ def start_run(case_id: uuid.UUID, body: RunStart, db: DbSession, user: Reviewer)
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, f"case is {case.status}")
     try:
-        cfg = default_agent_config(body.config)
+        cfg = reviewer_config(body.config)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     investigator = build_investigator(db, cfg)
@@ -231,10 +231,8 @@ def replay(run_id: uuid.UUID, body: ReplayIn, db: DbSession, user: Reviewer) -> 
     source = _run(db, run_id)
     if body.from_node not in NODES:
         raise HTTPException(422, f"from_node must be one of {NODES}")
-    cfg = default_agent_config(
-        {**{k: v for k, v in source.config.items() if k != "usage_by_stage"}, **body.config}
-    )
     try:
+        cfg = reviewer_config(body.config, base=source.config)
         run = build_investigator(db, cfg).replay(source, body.from_node)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

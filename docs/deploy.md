@@ -1,6 +1,6 @@
 # Deployment guide
 
-Two ways to run the project:
+Three ways to run the project:
 
 - **A. On your own computer with Docker Compose.** Free, and the recommended way to
   demo it. Uses local Ollama models.
@@ -9,11 +9,6 @@ Two ways to run the project:
 - **C. On one AWS server you switch on for demos.** About USD 4 a month for 10 hours of
   demos, with the same local Ollama models. The cheapest way to show it on AWS:
   [deploy-ec2.md](deploy-ec2.md).
-
-Before either, merge the pull requests in order: PR 1 (foundations), then PR 2 (MVP),
-then PR 3 (Phase 2), then PR 4 (Phase 3). They are stacked, so each one's base is the
-branch before it. After you merge one into `main` and delete its branch, GitHub moves
-the next PR onto `main` for you. Then `git checkout main && git pull`.
 
 ---
 
@@ -57,7 +52,8 @@ cp .env.example .env
 
 Edit `.env`:
 
-- `AUTH_SECRET`: a long random string. Generate one with
+- `AUTH_SECRET`: a long random string. Outside development the app refuses to start
+  with the default or with fewer than 32 characters. Generate one with
   `python3 -c "import secrets;print(secrets.token_urlsafe(48))"`.
 - `SEED_PASSWORD`: the password for the demo users.
 - `OLLAMA_CHAT_MODEL`: the model you pulled, for example `qwen2.5:7b`.
@@ -132,6 +128,8 @@ git pull && docker compose up --build -d   # update
 | Symptom | Fix |
 |---|---|
 | Every case escalates with "LLM" errors in the run trace | Ollama is not reachable from Docker: check it is running, the model name in `.env`, and on Linux `OLLAMA_HOST=0.0.0.0` |
+| The page opens on your PC but not from another device | On purpose: every port listens on 127.0.0.1 only |
+| The app cannot write to its data folder after an update from before December 2026 | The containers no longer run as root. Fix the old volumes once: `docker compose run --rm --user 0 --cap-add CHOWN --entrypoint chown backend -R 10001:10001 /data/documents /app/backend/.data /app/evals/runs` |
 | Runs stay "queued" | `docker compose logs worker`; the worker must be running and Redis up |
 | Port already in use | Stop whatever uses 3000, 5432, 6379, 8000 or 9000, or change the left side of `ports` in `docker-compose.yml` |
 | Sign-in fails | Run the seed step; the password is `SEED_PASSWORD` from `.env` at seed time |
@@ -187,7 +185,8 @@ docker buildx build --platform linux/amd64 -t $FRONTEND:v1 --push frontend
 cd infra/terraform/aws
 ```
 
-Use the same tag as `image_tag` in `terraform.tfvars`.
+Use the same tag as `image_tag` in `terraform.tfvars`. Tags cannot be overwritten (the
+registry is immutable), so every new build needs a new tag.
 
 ### 5. Create everything else
 

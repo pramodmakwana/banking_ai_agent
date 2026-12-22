@@ -34,3 +34,7 @@ evals/runs/
 *.tfvars
 !*.tfvars.example
 .terraform.lock.hcl
+
+# Scanner reports (scripts/security)
+reports/
+.env.release*

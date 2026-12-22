@@ -114,6 +114,17 @@ and the decision records in [docs/adr](docs/adr).
   searches the policy versions effective then.
 - **Append-only audit log** enforced by a database trigger.
 
+### Secure delivery
+
+Every pull request runs Semgrep, CodeQL, dependency and image scans, Checkov and OPA policies.
+Merges to `main` produce signed images with an SBOM and build provenance, and the deployment
+refuses anything unsigned. GitHub signs in to AWS with short-lived OIDC credentials, so no cloud
+key is stored. ZAP attacks a staging copy every week.
+
+- [Controls and evidence](docs/security/controls.md) and [threat model](docs/security/threat-model.md)
+- [Runbooks](docs/runbooks/README.md): deploy and roll back, incidents, vulnerabilities, secrets, backups, Kubernetes
+- [Report a vulnerability](SECURITY.md)
+
 ## Results
 
 Offline, rules-only configuration on golden set v3 (69 cases across five case types),
@@ -228,8 +239,10 @@ backend/     FastAPI app, agents (app/agent), LLM provider layer, RAG, analytics
              mock bank systems, review service, migrations, tests, eval runner (evals/)
 evals/       Golden datasets, evaluation configs and fixtures
 frontend/    Next.js review app and Evaluation Studio
-infra/       Local OpenTelemetry collector, optional AWS Terraform
-docs/        Architecture notes and decision records
+infra/       Local OpenTelemetry collector, optional AWS Terraform, AWS sign-in for GitHub
+k8s/         Kubernetes manifests, RBAC and admission policies
+policy/      Policy-as-code rules (OPA) with tests
+docs/        Architecture, decision records, security controls and runbooks
 ```
 
 ## License

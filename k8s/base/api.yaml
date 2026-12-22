@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, labels: { app: api } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      serviceAccountName: api
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: migrate
+          image: banking-ai-agent-backend
+          command: [alembic, upgrade, head]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          envFrom:
+            - configMapRef: { name: banking-config }
+            - secretRef: { name: banking-secrets }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: appdata, mountPath: /app/backend/.data }
+            - { name: documents, mountPath: /data/documents }
+      containers:
+        - name: api
+          image: banking-ai-agent-backend
+          command: [uvicorn, "app.main:app", --host, "0.0.0.0", --port, "8000"]
+          ports: [{ containerPort: 8000 }]
+          readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, initialDelaySeconds: 20, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          envFrom:
+            - configMapRef: { name: banking-config }
+            - secretRef: { name: banking-secrets }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: appdata, mountPath: /app/backend/.data }
+            - { name: documents, mountPath: /data/documents }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+        - { name: appdata, emptyDir: { sizeLimit: 256Mi } }
+        # Shared by the API and the worker, so both run on one node. With several nodes use
+        # STORAGE_BACKEND=s3 or a ReadWriteMany volume.
+        - { name: documents, persistentVolumeClaim: { claimName: documents } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api }
+spec:
+  selector: { app: api }
+  ports: [{ port: 8000, targetPort: 8000 }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: documents }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }

@@ -1,0 +1,84 @@
+# Project-specific SAST rules: the security rules in CLAUDE.md and the threat model, as code.
+# Tested by `semgrep --test` against banking.py and banking.tsx next to it (see security.yml).
+rules:
+  - id: provider-sdk-outside-llm-layer
+    languages: [python]
+    severity: ERROR
+    message: Agent code calls models only through app.llm.LLMClient, so redaction, budgets and caching always apply.
+    patterns:
+      - pattern-either:
+          - pattern: import openai
+          - pattern: import anthropic
+          - pattern: from openai import $X
+          - pattern: from anthropic import $X
+    paths:
+      exclude: ["backend/app/llm/**", "backend/tests/**"]
+
+  - id: sql-built-from-strings
+    languages: [python]
+    severity: ERROR
+    message: SQL built with string formatting. Use bound parameters.
+    patterns:
+      - pattern-either:
+          - pattern: $DB.execute(text(f"...{$X}..."), ...)
+          - pattern: $DB.execute(text("..." + $X), ...)
+          - pattern: $DB.execute(text("...".format(...)), ...)
+          - pattern: $DB.execute(text("..." % $X), ...)
+      # An int() cast cannot carry SQL (statement_timeout in analytics/sql.py).
+      - pattern-not: $DB.execute(text(f"...{int($Y)}..."), ...)
+    paths:
+      exclude: ["backend/alembic/**", "backend/tests/**"]
+
+  - id: write-tool-executed-directly
+    languages: [python]
+    severity: ERROR
+    message: Write tools run only through ToolExecutor.execute_approved after a human approves the ProposedAction.
+    pattern-either:
+      - pattern: $TOOL.handler(...)
+      - pattern: $X.execute_approved(...)
+    paths:
+      exclude: ["backend/app/tools/executor.py", "backend/app/review/service.py", "backend/tests/**"]
+
+  - id: route-module-without-auth
+    languages: [python]
+    severity: WARNING
+    message: This router is added without a sign-in dependency. Confirm that every route in it checks the user.
+    patterns:
+      - pattern: $APP.include_router($R)
+      - metavariable-regex: { metavariable: $R, regex: "^(?!(health|auth|documents\\.public_router|runs|review|evals|mock_router)\\b).*" }
+
+  - id: dangerous-python-call
+    languages: [python]
+    severity: ERROR
+    message: Code or command execution, or unsafe deserialisation.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+      - pattern: os.system(...)
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load(...)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: tls-verification-disabled
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate checks are turned off.
+    pattern: $F(..., verify=False, ...)
+
+  - id: raw-html-in-react
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Raw HTML in React. Model output and document text are untrusted, so render them as text.
+    pattern-either:
+      - pattern: <$EL dangerouslySetInnerHTML={...} />
+      - pattern: $E.innerHTML = $X
+
+  - id: secret-exposed-to-browser
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: NEXT_PUBLIC_ variables are readable in every browser. Never put a secret in one.
+    patterns:
+      - pattern: process.env.$V
+      - metavariable-regex: { metavariable: $V, regex: "^NEXT_PUBLIC_.*(SECRET|KEY|TOKEN|PASSWORD).*" }

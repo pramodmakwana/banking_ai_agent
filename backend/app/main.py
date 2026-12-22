@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from app.api.deps import current_user
 from app.api.routes import agents, auth, cases, documents, evals, health, policies, review, runs
@@ -12,7 +15,10 @@ from app.core.config import get_settings
 from app.core.context import trace_id_var
 from app.core.logging import configure_logging
 from app.core.telemetry import current_trace_id, setup_telemetry
+from app.llm.providers.base import ProviderError
 from app.mock_systems.service import router as mock_router
+
+log = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
@@ -42,7 +48,21 @@ def create_app() -> FastAPI:
         finally:
             trace_id_var.reset(token)
         response.headers["x-trace-id"] = trace_id
+        # Uploaded files are served from this API: never let a browser guess their type.
+        response.headers["x-content-type-options"] = "nosniff"
+        response.headers["x-frame-options"] = "DENY"
+        response.headers.setdefault("cache-control", "no-store")
         return response
+
+    @app.exception_handler(DataError)
+    async def bad_value(request: Request, exc: DataError) -> JSONResponse:
+        """Text the database cannot store (NUL bytes, too long) is the caller's mistake."""
+        return JSONResponse({"detail": "a value is too long or not valid"}, 422)
+
+    @app.exception_handler(ProviderError)
+    async def model_unavailable(request: Request, exc: ProviderError) -> JSONResponse:
+        log.warning("model provider unavailable", extra={"error": str(exc)})
+        return JSONResponse({"detail": "the model service is unavailable"}, 503)
 
     signed_in = [Depends(current_user)]  # SEC-5: everything under /api/v1 except sign-in
     app.include_router(health.router)
@@ -54,8 +74,8 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(review.router)
     app.include_router(evals.router)
-    app.include_router(agents.router)
-    app.include_router(mock_router)
+    app.include_router(agents.router, dependencies=signed_in)
+    app.include_router(mock_router)  # service token on every route, not a user session (TM-01)
     setup_telemetry(app, settings)
     return app
 

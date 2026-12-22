@@ -3,6 +3,7 @@
 # the worker reach it inside the VPC.
 
 resource "aws_ecs_cluster" "main" {
+  #checkov:skip=CKV_AWS_65:Container Insights is billed per metric; turn it on before real data
   name = var.name
   setting {
     name  = "containerInsights"
@@ -11,6 +12,8 @@ resource "aws_ecs_cluster" "main" {
 }
 
 resource "aws_cloudwatch_log_group" "app" {
+  #checkov:skip=CKV_AWS_158:AWS-managed encryption is on; a customer key costs USD 1 a month and the data is synthetic
+  #checkov:skip=CKV_AWS_338:Demo logs; the audit trail lives in Postgres
   name              = "/ecs/${var.name}"
   retention_in_days = 14
 }
@@ -40,7 +43,7 @@ locals {
 
   backend_env = merge(
     {
-      APP_ENV             = "production"
+      ENVIRONMENT         = "production"
       STORAGE_BACKEND     = "s3"
       S3_BUCKET           = aws_s3_bucket.documents.bucket
       S3_ENDPOINT_URL     = ""
@@ -130,6 +133,7 @@ resource "aws_ecs_task_definition" "web" {
 }
 
 resource "aws_ecs_service" "api" {
+  #checkov:skip=CKV_AWS_333:Public subnets replace a NAT gateway (about USD 35 a month); the security groups block inbound traffic
   name            = "api"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.api.arn
@@ -153,6 +157,7 @@ resource "aws_ecs_service" "api" {
 }
 
 resource "aws_ecs_service" "worker" {
+  #checkov:skip=CKV_AWS_333:Public subnets replace a NAT gateway (about USD 35 a month); the security groups block inbound traffic
   name            = "worker"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.worker.arn
@@ -166,6 +171,7 @@ resource "aws_ecs_service" "worker" {
 }
 
 resource "aws_ecs_service" "web" {
+  #checkov:skip=CKV_AWS_333:Public subnets replace a NAT gateway (about USD 35 a month); the security groups block inbound traffic
   name            = "web"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.web.arn
