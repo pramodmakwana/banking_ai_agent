@@ -13,7 +13,7 @@ import re
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from app.agent import policy, prompts
 from app.agent.crosscheck import cross_check as run_cross_check
@@ -31,7 +31,7 @@ from app.agent.state import (
 from app.analytics.sql import fingerprint, run_readonly, schema_prompt
 from app.core.config import Stage
 from app.documents.schemas import IDENTITY_DOCS
-from app.llm.types import ChatMessage
+from app.llm.types import ChatMessage, Fraction
 
 # ---------------------------------------------------------------- cross-check
 
@@ -269,21 +269,7 @@ class AssessOut(BaseModel):
     decision: Decision
     summary: str
     citations: list[Citation]
-    confidence: float = Field(ge=0, le=1)
-
-    @field_validator("confidence", mode="before")
-    @classmethod
-    def _as_fraction(cls, v: Any) -> Any:
-        """Accept a percentage (some models answer 85, 100 or "85%"): scale to 0-1."""
-        if isinstance(v, str):
-            text = v.strip().rstrip("%").strip()
-            try:
-                v = float(text)
-            except ValueError:
-                return v
-        if isinstance(v, int | float) and not isinstance(v, bool) and 1 < v <= 100:
-            return v / 100
-        return v
+    confidence: Fraction
 
 
 _CITATION_RE = re.compile(r"\b[A-Z]{2,5}-\d{3}#\d+(?:\.\d+)*")

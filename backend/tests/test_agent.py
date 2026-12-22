@@ -371,3 +371,21 @@ def test_citations_recovered_from_summary_only_if_retrieved() -> None:
     assert [c.citation for c in got] == ["KYC-001#3.3", "ESC-005#1.1"]
     assert got[0].claim == "Date of birth mismatch"
     assert _citations_from_text("no sections here", passages) == []
+
+
+def test_demo_preparation_resumes_failed_cases(sessions) -> None:
+    """AG-5, DEP: `seed --investigate` runs again only what has no finished agent run."""
+    from app.db.models import AgentRun
+    from app.seed import unfinished_cases
+
+    with sessions() as db:
+        runs = {"NB-2026-0001": ["failed"], "NB-2026-0002": ["failed", "awaiting_review"]}
+        for reference in ["NB-2026-0001", "NB-2026-0002", "NB-2026-0003", "MY-OWN-CASE"]:
+            case = Case(reference=reference, case_type="identity_mismatch", application={})
+            db.add(case)
+            db.flush()
+            for status in runs.get(reference, []):
+                db.add(AgentRun(case_id=case.id, status=status))
+        db.flush()
+        assert [c.reference for c in unfinished_cases(db)] == ["NB-2026-0001", "NB-2026-0003"]
+        db.rollback()

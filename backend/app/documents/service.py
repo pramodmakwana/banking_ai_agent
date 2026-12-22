@@ -53,7 +53,11 @@ def analyze(
             fields, extra = extract.extract_llm(llm, pages, classification.doc_type, vault)
             warnings += extra
         except (StructuredOutputError, ProviderError, ProviderRefusal) as exc:
-            log.warning("llm extraction failed, using rules", extra={"error": str(exc)})
+            log.warning(
+                "llm extraction failed (%s), using rules",
+                type(exc).__name__,
+                extra={"error": str(exc)},
+            )
             warnings.append(f"model extraction failed ({type(exc).__name__}); used rules")
             used = "rules_fallback"
             classification = extract.classify_rules(pages)

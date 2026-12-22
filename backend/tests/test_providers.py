@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 import respx
 
+from app.core.config import Settings, Stage
+from app.llm.client import LLMClient
 from app.llm.pricing import cost_usd
 from app.llm.providers.anthropic_provider import AnthropicProvider
+from app.llm.providers.base import ProviderTimeout
 from app.llm.providers.ollama import OllamaProvider
 from app.llm.providers.openai_provider import OpenAIProvider
 from app.llm.types import ChatMessage, ChatRequest, Role, ToolCall, ToolSpec
@@ -97,3 +101,17 @@ def test_pricing() -> None:
     assert cost_usd("ollama", "anything", 10_000, 10_000) == 0.0
     assert cost_usd("anthropic", "claude-opus-5-5", 1_000_000, 1_000_000) == 24.0
     assert cost_usd("openai", "unpriced-model", 10, 10) is None
+
+
+@respx.mock
+def test_ollama_time_limit_is_not_retried(settings: Settings) -> None:
+    """NF-11: the same request on the same machine would only time out again."""
+    route = respx.post("http://ollama:11434/api/chat").mock(side_effect=httpx.ReadTimeout("slow"))
+    client = LLMClient(
+        settings,
+        providers={"ollama": OllamaProvider("http://ollama:11434")},
+        stage_targets={s: ("ollama", "m") for s in Stage},
+    )
+    with pytest.raises(ProviderTimeout, match="LLM_TIMEOUT_SECONDS"):
+        client.chat(Stage.DEFAULT, [ChatMessage.user("hi")])
+    assert route.call_count == 1

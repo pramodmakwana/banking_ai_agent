@@ -1,5 +1,6 @@
-# Manual deployment to the demo server on AWS. GitHub signs in with OIDC (infra/aws-oidc),
-# so no AWS key is stored anywhere. Set the `production` environment to accept only `main`.
+# Promotes the digests that Release tested and signed to the demo server on AWS, by hand.
+# GitHub signs in with OIDC (infra/aws-oidc), so no AWS key is stored anywhere. Set the
+# `production` environment to accept only `main`.
 name: Deploy
 
 on:
@@ -37,7 +38,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
             --jq '[.workflow_runs[] | {workflow: .name, conclusion, url: .html_url, finished: .updated_at}]' > gates.json
           jq -r '.[] | "- \(.workflow): \(.conclusion // "still running") \(.url)"' gates.json | tee -a "$GITHUB_STEP_SUMMARY"
-          for gate in CI Security Release Kubernetes DAST; do
+          # Release only succeeds after the staging (ZAP) and Kubernetes tests of the same images.
+          for gate in CI Security Release; do
             jq -e --arg gate "$gate" 'any(.[]; .workflow == $gate and .conclusion == "success")' gates.json > /dev/null \
               || { echo "::error::$gate has not passed on $GITHUB_SHA. Nothing was deployed."; exit 1; }
           done

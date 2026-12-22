@@ -1,7 +1,7 @@
 """Demo data: users, the policy corpus, mock bank records and a queue of cases.
 
     uv run python -m app.seed                  # users, policies, cases
-    uv run python -m app.seed --investigate    # ...and let the agent investigate them
+    uv run python -m app.seed --investigate    # ...and investigate the unfinished ones
     uv run python -m app.seed --rules          # no model calls at all
 
 Idempotent: running it again skips what already exists. Everything is synthetic.
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.db.models import Case, MockCoreAccount, User, UserRole
+from app.db.models import AgentRun, Case, MockCoreAccount, User, UserRole
 from app.db.session import get_sessionmaker
 from app.documents.service import ingest_upload
 from app.llm import get_llm_client
@@ -135,11 +135,28 @@ def seed_cases(db: Session, method: str) -> list[Case]:
     return created
 
 
+def unfinished_cases(db: Session) -> list[Case]:
+    """Demo cases without a finished agent run, so an interrupted or failed pass can resume."""
+    references = [f"NB-2026-{n:04d}" for n in range(1, len(DEMO_CASES) + 1)]
+    finished = select(AgentRun.case_id).where(
+        AgentRun.status.not_in(("queued", "running", "failed"))
+    )
+    return list(
+        db.scalars(
+            select(Case)
+            .where(Case.reference.in_(references), Case.id.not_in(finished))
+            .order_by(Case.reference)
+        )
+    )
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--investigate", action="store_true", help="run the agent on each new case")
+    parser.add_argument(
+        "--investigate", action="store_true", help="run the agent on each case it has not finished"
+    )
     parser.add_argument("--rules", action="store_true", help="deterministic mode: no model calls")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -169,11 +186,11 @@ def main(argv: list[str] | None = None) -> None:
                 if args.rules
                 else {}
             )
-            for case in cases:
+            for case in unfinished_cases(db):
                 run = build_investigator(db, default_agent_config(overrides)).start(case)
                 db.commit()
                 decision = (run.recommendation or {}).get("decision")
-                print(f"  {case.reference}: {run.status}, recommends {decision}")
+                print(f"  {case.reference}: {run.status}, recommends {decision}", flush=True)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ from app.documents.schemas import (
     ExtractedField,
 )
 from app.llm.client import LLMClient
-from app.llm.types import ChatMessage, ImageInput
+from app.llm.types import ChatMessage, Fraction, ImageInput
 from app.security.pii import PiiVault
 
 log = logging.getLogger(__name__)
@@ -229,13 +229,13 @@ SYSTEM = (
 
 class _LlmClass(BaseModel):
     doc_type: DocType
-    confidence: float = Field(ge=0, le=1)
+    confidence: Fraction
 
 
 class _LlmField(BaseModel):
     name: str
     value: str | None = Field(description="Exact value, dates as YYYY-MM-DD; null if absent")
-    confidence: float = Field(ge=0, le=1)
+    confidence: Fraction
     evidence: str | None = Field(
         description="Exact text copied from the document that shows the value"
     )
@@ -279,7 +279,9 @@ def _locate(evidence: str | None, pages: list[str]) -> tuple[int | None, int | N
 def extract_llm(
     llm: LLMClient, pages: list[str], doc_type: DocType, vault: PiiVault | None = None
 ) -> tuple[dict[str, ExtractedField], list[str]]:
-    spec = FIELDS.get(doc_type, {})
+    # The machine readable zone is read by rules: its check digits depend on every character,
+    # and small models miscopy it, which would look like a forged document.
+    spec = {k: v for k, v in FIELDS.get(doc_type, {}).items() if k != "mrz"}
     if not spec:
         return {}, []
     field_list = "\n".join(f"- {name}: {desc}" for name, desc in spec.items())
@@ -317,4 +319,6 @@ def extract_llm(
             char_start=start,
             char_end=end,
         )
+    if mrz := extract_rules(pages, doc_type).get("mrz"):
+        out["mrz"] = mrz
     return out, warnings

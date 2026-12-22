@@ -3,9 +3,26 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
+
+
+def _as_fraction(v: Any) -> Any:
+    """Accept a percentage (some models answer 85, 100 or "85%"): scale to 0-1."""
+    if isinstance(v, str):
+        text = v.strip().rstrip("%").strip()
+        try:
+            v = float(text)
+        except ValueError:
+            return v
+    if isinstance(v, int | float) and not isinstance(v, bool) and 1 < v <= 100:
+        return v / 100
+    return v
+
+
+#: A confidence written by a model.
+Fraction = Annotated[float, BeforeValidator(_as_fraction), Field(ge=0, le=1)]
 
 
 class Role(StrEnum):

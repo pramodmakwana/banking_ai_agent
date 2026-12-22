@@ -1,12 +1,11 @@
 # Applies the manifests to a real throwaway cluster and checks that the admission policies
-# reject bad pods.
+# reject bad pods. For pull requests that touch them; release.yml does the same with the exact
+# images of each release.
 name: Kubernetes
 
 on:
   pull_request:
     paths: ["k8s/**", "backend/Dockerfile", "frontend/Dockerfile", "scripts/security/k8s_test.sh", ".github/workflows/kubernetes.yml"]
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

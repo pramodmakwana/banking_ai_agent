@@ -39,6 +39,8 @@ services:
     environment:
       ENVIRONMENT: production # refuses to start with a default AUTH_SECRET
       OLLAMA_BASE_URL: http://ollama:11434
+      # A 7B model needs minutes, not seconds, for a long answer on two CPUs.
+      LLM_TIMEOUT_SECONDS: "900"
     ports: !override ["127.0.0.1:8000:8000"]
     depends_on: [ollama]
     restart: unless-stopped
@@ -49,6 +51,7 @@ services:
     environment:
       ENVIRONMENT: production
       OLLAMA_BASE_URL: http://ollama:11434
+      LLM_TIMEOUT_SECONDS: "900"
     depends_on: [ollama]
     restart: unless-stopped
 

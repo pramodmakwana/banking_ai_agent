@@ -22,7 +22,7 @@ from opentelemetry import trace
 from pydantic import BaseModel, ValidationError
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -30,7 +30,7 @@ from tenacity import (
 from app.core.config import ProviderName, Settings, Stage, get_settings
 from app.llm.cache import CacheMode, ResponseCache, request_key
 from app.llm.pricing import cost_usd
-from app.llm.providers.base import LLMProvider, ProviderError
+from app.llm.providers.base import LLMProvider, ProviderError, ProviderTimeout
 from app.llm.types import (
     ChatMessage,
     ChatRequest,
@@ -207,7 +207,9 @@ class LLMClient:
         return response
 
     @retry(
-        retry=retry_if_exception_type(ProviderError),
+        retry=retry_if_exception(
+            lambda e: isinstance(e, ProviderError) and not isinstance(e, ProviderTimeout)
+        ),
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=0.5, max=8),
         reraise=True,
