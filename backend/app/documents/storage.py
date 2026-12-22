@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
@@ -21,10 +22,11 @@ class LocalStorage:
 
     def _path(self, key: str) -> Path:
         """Second line of defence behind ``safe_filename``: stay inside the root (TM-04)."""
-        path = self.root / key
-        if ".." in Path(key).parts or not path.resolve().is_relative_to(self.root.resolve()):
+        root = os.path.abspath(self.root)
+        path = os.path.normpath(os.path.join(root, key))
+        if ".." in Path(key).parts or not path.startswith(root + os.sep):
             raise ValueError("storage key leaves the document folder")
-        return path
+        return Path(path)
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         path = self._path(key)
