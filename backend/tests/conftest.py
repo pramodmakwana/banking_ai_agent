@@ -4,10 +4,26 @@ import os
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import Settings
+
+_engines: set[Engine] = set()
+
+
+@event.listens_for(Engine, "engine_connect")
+def _remember_engine(conn) -> None:
+    _engines.add(conn.engine)
+
+
+@pytest.fixture(autouse=True)
+def _close_database_connections() -> Iterator[None]:
+    """Each test makes its own engines. Their idle connections would add up past the
+    server's limit ("too many clients") before Python frees them."""
+    yield
+    while _engines:
+        _engines.pop().dispose()
 
 
 @pytest.fixture
