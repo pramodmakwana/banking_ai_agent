@@ -122,6 +122,7 @@ refuses anything unsigned. GitHub signs in to AWS with short-lived OIDC credenti
 key is stored. ZAP attacks a staging copy every week.
 
 - [Controls and evidence](docs/security/controls.md) and [threat model](docs/security/threat-model.md)
+- [Policy for AI coding assistants](docs/security/ai-coding-policy.md), [developer playbook](docs/security/developer-playbook.md) and [SDLC assessment](docs/security/sdlc-assessment.md)
 - [Runbooks](docs/runbooks/README.md): deploy and roll back, incidents, vulnerabilities, secrets, backups, Kubernetes
 - [Report a vulnerability](SECURITY.md)
 

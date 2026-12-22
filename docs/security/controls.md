@@ -17,6 +17,10 @@ The acceptance record is in [acceptance.md](acceptance.md).
 | 10 | Kubernetes | `k8s/base` (restricted pods, default-deny network), RBAC groups without access to secrets, `k8s/admission` | The API server rejects root, privileged, writable, unlimited or undigested pods | Kubernetes workflow log |
 | 11 | Policy-as-code | Rego rules with unit tests in `policy/`, run by `scripts/security/policy.sh` with Conftest | Any violation in Dockerfiles, Compose, workflows, Terraform or Kubernetes fails | Security workflow log |
 | 12 | Service handover | `docs/runbooks/` and the acceptance record | A person signs it | [acceptance.md](acceptance.md) |
+| 13 | AI-written code | [Policy](ai-coding-policy.md), `.claude/settings.json`, `scripts/security/change_guard.py` | Invented or new packages, hidden characters, unexplained gate changes and a missing declaration fail | Change guard summary on each pull request |
+| 14 | MCP and tool permissions | `app/mcp_server.py`: token per user, scope, call limit; `app/tools/manifest.json` | A call outside the scope is refused; a changed tool fails the tests | `tool.denied` in the audit log |
+| 15 | Merge and release gate | `.github/rulesets/main.json`; first step of `deploy.yml` | No merge with a red check; no deployment unless all five workflows passed | `release-evidence` artifact, 90 days |
+| 16 | Metrics | `scripts/security/metrics.py`, every Monday | None, they inform | `pipeline-metrics` artifact, 90 days |
 
 ## Exceptions
 
@@ -33,4 +37,4 @@ Every exception is in the repository, next to the thing it excuses.
 - One person writes and approves changes, so there is no real separation of duties.
 - The demo server uses plain HTTP and is limited to chosen IP addresses. It must never hold real data.
 - `k8s/admission/verify-signatures.yaml` needs Kyverno and has not been tested on a cluster.
-- Findings TM-06 to TM-10 in the [threat model](threat-model.md) are still open.
+- Findings TM-06, TM-07, TM-09 and TM-10 in the [threat model](threat-model.md) are still open.

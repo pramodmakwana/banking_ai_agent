@@ -38,7 +38,7 @@ These could not run on a development machine. Paste a link to the run as evidenc
 
 ## 3. Open risks accepted at handover
 
-TM-06 to TM-10 in the [threat model](threat-model.md).
+TM-06, TM-07, TM-09 and TM-10 in the [threat model](threat-model.md).
 
 ## 4. Sign-off
 

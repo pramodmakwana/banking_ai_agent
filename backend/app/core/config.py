@@ -112,6 +112,10 @@ class Settings(BaseSettings):
     login_max_failures: int = 10
     login_window_minutes: int = 15
 
+    # ---- MCP over HTTP (AX-2, TM-08) ----
+    mcp_url: str = "http://127.0.0.1:8001/mcp"  # the audience that MCP tokens are bound to
+    mcp_calls_per_minute: int = 60
+
     # ---- Safety (SEC-1) ----
     pii_redact_local: bool = False
 
