@@ -1,0 +1,13 @@
+# kind or Docker Desktop, with images built on this machine (docs/runbooks/kubernetes.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: banking
+resources: [../../base, data.yaml]
+images:
+  - { name: banking-ai-agent-backend, newName: localhost/banking-ai-agent-backend, newTag: local }
+  - { name: banking-ai-agent-frontend, newName: localhost/banking-ai-agent-frontend, newTag: local }
+patches:
+  # Lets the admission policy accept localhost/ images. Never set this on a shared cluster.
+  - target: { kind: Namespace, name: banking }
+    patch: |-
+      - { op: add, path: /metadata/labels/banking.example~1local-images, value: allow }

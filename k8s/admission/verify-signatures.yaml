@@ -1,0 +1,28 @@
+# Optional, needs Kyverno 1.17 or newer on the cluster: checks at admission that the release
+# workflow on main signed the image. Without Kyverno, the digest rule in policies.yaml applies
+# and the deployment script checks the signature instead.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: { name: banking-verify-signatures }
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration: { timeoutSeconds: 15 }
+  matchConstraints:
+    namespaceSelector: { matchLabels: { banking.example/admission: enforce } }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+  matchImageReferences:
+    - glob: "ghcr.io/pramodmakwana/banking-ai-agent-*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/pramodmakwana/banking_ai_agent/.github/workflows/release.yml@refs/heads/main
+        ctlog: { url: https://rekor.sigstore.dev }
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(e, e > 0)
+      message: The image is not signed by the release workflow on main.

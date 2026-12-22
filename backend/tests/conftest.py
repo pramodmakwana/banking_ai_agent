@@ -75,9 +75,12 @@ def api(database_url: str, monkeypatch: pytest.MonkeyPatch):
 
     app = create_app()
     import app.tools.executor as executor_mod
+    from app.mock_systems.service import service_headers
 
     monkeypatch.setattr(
-        executor_mod, "default_http", lambda: TestClient(app, base_url="http://testserver/mock")
+        executor_mod,
+        "default_http",
+        lambda: TestClient(app, base_url="http://testserver/mock", headers=service_headers()),
     )
     with get_sessionmaker()() as db:
         for email, role in [

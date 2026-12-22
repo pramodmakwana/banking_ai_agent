@@ -13,6 +13,33 @@ from app.llm import get_llm_client
 from app.rag.search import build_search
 from app.tools.executor import ToolExecutor
 
+# What a reviewer may change on a run. Everything else (screening, confidence floor, step,
+# tool and critic limits) is a control, not a preference, and comes from settings (TM-03).
+REVIEWER_OVERRIDES = frozenset(
+    {
+        "extraction_method",
+        "assess_method",
+        "propose_method",
+        "analytics_method",
+        "critic_method",
+        "rag_use_vector",
+        "rag_k",
+        "rag_min_similarity",
+        "targets",
+    }
+)
+
+
+def reviewer_config(overrides: dict[str, Any], base: dict[str, Any] | None = None) -> AgentConfig:
+    """Config for a run started over the API. ``base`` is the stored config of a run being
+    replayed; its control settings are ignored too, so an old run cannot weaken a new one."""
+    blocked = sorted(set(overrides) - REVIEWER_OVERRIDES)
+    if blocked:
+        raise ValueError(f"these run settings cannot be changed here: {', '.join(blocked)}")
+    kept = {k: v for k, v in (base or {}).items() if k in REVIEWER_OVERRIDES}
+    config = default_agent_config({**kept, **overrides})
+    return AgentConfig.model_validate(config.model_dump(warnings=False))
+
 
 def default_agent_config(overrides: dict[str, Any] | None = None) -> AgentConfig:
     s = get_settings()

@@ -139,8 +139,12 @@ class AgentSystem:
         self.tag = tag or uuid.uuid4().hex[:6]
         self.storage = LocalStorage(tempfile.mkdtemp(prefix="eval-docs-"))
         from app.main import create_app
+        from app.mock_systems.service import service_headers
 
-        self.http = cast(httpx.Client, TestClient(create_app(), base_url="http://testserver/mock"))
+        self.http = cast(
+            httpx.Client,
+            TestClient(create_app(), base_url="http://testserver/mock", headers=service_headers()),
+        )
         settings = get_settings()
         self.reranker = get_reranker(settings.rag_reranker, settings.rag_reranker_model)
         with self.sessions() as db:

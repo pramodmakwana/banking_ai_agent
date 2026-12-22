@@ -1,0 +1,7 @@
+# Security-sensitive paths are listed so that branch protection can require an owner's review.
+*                   @pramodmakwana
+/.github/           @pramodmakwana
+/infra/             @pramodmakwana
+/k8s/               @pramodmakwana
+/policy/            @pramodmakwana
+/backend/app/core/  @pramodmakwana

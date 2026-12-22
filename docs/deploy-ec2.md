@@ -228,6 +228,22 @@ look at any time, a recorded video of the demo costs nothing.
 
 ## Step 9. Update the code on the server
 
+**With the pipeline (recommended).** GitHub builds, scans and signs the images, then deploys them
+with a one-hour AWS role instead of a stored key. Set it up once:
+
+1. In `infra/aws-oidc`, run `terraform init` and `terraform apply` with the same `region` as the
+   server. It prints `role_arn`. If AWS says the provider already exists, add
+   `-var create_provider=false`.
+2. In GitHub: Settings, Environments, New environment `production`. Under deployment branches allow
+   only `main`. Add the environment variables `AWS_ROLE_ARN` and `AWS_REGION`.
+3. After the first Release run, open both packages under your profile, Packages, and set them to
+   public, so the server can pull them without a password.
+
+Then for each release: Actions, **Deploy**, Run workflow. Details and rollback:
+[runbooks/deploy-and-rollback.md](runbooks/deploy-and-rollback.md).
+
+**By hand.**
+
 After you push changes to `main`, start the server, open a Session Manager shell (step
 6) and paste:
 

@@ -74,3 +74,13 @@ def decode_token(token: str) -> dict[str, Any]:
     if payload.get("exp", 0) < time.time():
         raise InvalidToken("token expired")
     return payload
+
+
+def service_token(service: str) -> str:
+    """Credential for calls between our own services, derived from ``AUTH_SECRET`` so the
+    API and the worker agree on it without another secret to manage (TM-01)."""
+    return _sign(f"service:{service}", get_settings().auth_secret)
+
+
+def check_service_token(service: str, token: str | None) -> bool:
+    return hmac.compare_digest((token or "").encode(), service_token(service).encode())

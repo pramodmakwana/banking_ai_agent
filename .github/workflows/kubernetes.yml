@@ -1,0 +1,37 @@
+# Applies the manifests to a real throwaway cluster and checks that the admission policies
+# reject bad pods.
+name: Kubernetes
+
+on:
+  pull_request:
+    paths: ["k8s/**", "backend/Dockerfile", "frontend/Dockerfile", "scripts/security/k8s_test.sh", ".github/workflows/kubernetes.yml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    name: Deploy to kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and load the images
+        run: |
+          docker build -t localhost/banking-ai-agent-backend:local -f backend/Dockerfile .
+          docker build -t localhost/banking-ai-agent-frontend:local frontend
+          kind create cluster --name banking --wait 120s
+          kind load docker-image --name banking \
+            localhost/banking-ai-agent-backend:local localhost/banking-ai-agent-frontend:local
+      - name: Deploy and test
+        run: bash scripts/security/k8s_test.sh
+      - name: What went wrong
+        if: failure()
+        run: |
+          kubectl -n banking get pods,events
+          kubectl -n banking logs --tail 50 -l 'app in (api, worker, web)' --all-containers

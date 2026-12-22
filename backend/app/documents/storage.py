@@ -19,13 +19,20 @@ class LocalStorage:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
 
-    def put(self, key: str, data: bytes, content_type: str) -> None:
+    def _path(self, key: str) -> Path:
+        """Second line of defence behind ``safe_filename``: stay inside the root (TM-04)."""
         path = self.root / key
+        if ".." in Path(key).parts or not path.resolve().is_relative_to(self.root.resolve()):
+            raise ValueError("storage key leaves the document folder")
+        return path
+
+    def put(self, key: str, data: bytes, content_type: str) -> None:
+        path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
     def get(self, key: str) -> bytes:
-        return (self.root / key).read_bytes()
+        return self._path(key).read_bytes()
 
     def url(self, key: str, expires_seconds: int = 300) -> str:
         from app.core.security import create_token

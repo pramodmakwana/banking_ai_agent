@@ -2,14 +2,21 @@
 # app. The mock bank systems (/mock/*) are reachable only inside the VPC.
 
 resource "aws_lb" "main" {
+  #checkov:skip=CKV_AWS_150:Demo stack: terraform destroy must work
+  #checkov:skip=CKV_AWS_91:Access logs need a second bucket; turn them on before real data
+  #checkov:skip=CKV2_AWS_28:WAF costs about USD 6 a month; the app has its own sign-in limits
+  #checkov:skip=CKV2_AWS_20:HTTP only when no certificate is given (demo); set certificate_arn for HTTPS
   name               = substr(var.name, 0, 32)
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
   subnets            = aws_subnet.public[*].id
   idle_timeout       = 120
+
+  drop_invalid_header_fields = true
 }
 
 resource "aws_lb_target_group" "api" {
+  #checkov:skip=CKV_AWS_378:TLS ends at the load balancer; this hop stays inside the VPC
   name        = substr("${var.name}-api", 0, 32)
   port        = 8000
   protocol    = "HTTP"
@@ -22,6 +29,7 @@ resource "aws_lb_target_group" "api" {
 }
 
 resource "aws_lb_target_group" "web" {
+  #checkov:skip=CKV_AWS_378:TLS ends at the load balancer; this hop stays inside the VPC
   name        = substr("${var.name}-web", 0, 32)
   port        = 3000
   protocol    = "HTTP"
@@ -38,6 +46,7 @@ locals {
 }
 
 resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_103:HTTP only when no certificate is given (demo); set certificate_arn for HTTPS
   load_balancer_arn = aws_lb.main.arn
   port              = 80
   protocol          = "HTTP"

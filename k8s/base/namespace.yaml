@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: banking
+  labels:
+    # Kubernetes' own "restricted" profile: non-root, no capabilities, no host access.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+    # Turns on the project's admission policies (k8s/admission).
+    banking.example/admission: enforce
