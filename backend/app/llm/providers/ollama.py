@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from app.llm.providers.base import LLMProvider, ProviderError
+from app.llm.providers.base import LLMProvider, ProviderError, ProviderTimeout
 from app.llm.types import ChatMessage, ChatRequest, ChatResponse, Role, ToolCall, Usage
 
 
@@ -58,6 +58,10 @@ class OllamaProvider(LLMProvider):
         try:
             resp = self._http.post("/api/chat", json=body)
             resp.raise_for_status()
+        except httpx.ReadTimeout as exc:
+            raise ProviderTimeout(
+                "ollama did not finish in time; raise LLM_TIMEOUT_SECONDS or use a smaller model"
+            ) from exc
         except httpx.HTTPError as exc:
             raise ProviderError(f"ollama chat failed: {exc}") from exc
         latency_ms = (time.perf_counter() - started) * 1000

@@ -1,10 +1,8 @@
-# OWASP ZAP attacks a throwaway staging copy of the stack on the runner. Nothing is
-# deployed and nothing outside the runner is scanned.
+# Weekly OWASP ZAP scan of a throwaway staging copy on the runner, to catch what new ZAP rules
+# find in unchanged code. Each release is scanned by release.yml, on the exact images.
 name: DAST
 
 on:
-  push:
-    branches: [main]
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
@@ -22,20 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Start staging with throwaway secrets
-        run: |
-          SEED_PASSWORD="$(openssl rand -hex 16)"
-          echo "::add-mask::$SEED_PASSWORD"
-          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
-          {
-            echo "ENVIRONMENT=staging"
-            echo "AUTH_SECRET=$(openssl rand -hex 32)"
-            echo "SEED_PASSWORD=$SEED_PASSWORD"
-            echo "AGENT_MODE=rules"
-            echo "DOCUMENT_METHOD=rules"
-            echo "RAG_USE_VECTOR=false"
-          } > .env
-          docker compose up -d --build --wait --wait-timeout 300 postgres redis backend worker frontend
-          docker compose exec -T backend python -m app.seed --rules
+        run: bash scripts/security/staging.sh
       - name: Scan
         run: bash scripts/security/dast.sh
       - name: Service logs

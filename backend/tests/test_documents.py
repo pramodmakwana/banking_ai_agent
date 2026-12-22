@@ -117,6 +117,37 @@ def test_llm_failure_falls_back_to_rules(settings: Settings) -> None:
     assert result.method == "rules_fallback" and result.values()["full_name"] == "Elena Varga"
 
 
+def test_llm_percent_confidence_and_mrz_are_handled(settings: Settings) -> None:
+    """DI-3, DI-5: a small model writes 99 for 0.99 and miscopies the machine readable zone."""
+    mrz = make_mrz(PASSPORT)
+    pages = pdf_pages(render_pdf(DocType.PASSPORT, {**PASSPORT, "mrz": mrz}))
+    prompts: list[str] = []
+
+    def handler(req: ChatRequest) -> ChatResponse:
+        prompts.append(req.messages[-1].content.split("<document>")[0])
+        name = req.response_format.name if req.response_format else ""
+        text = (
+            '{"doc_type": "passport", "confidence": 99}'
+            if name == "_LlmClass"
+            else '{"fields": [{"name": "full_name", "value": "Elena Varga", "confidence": 95, '
+            '"evidence": "Name: Elena Varga"}, {"name": "mrz", "value": "FP40", '
+            '"confidence": 1, "evidence": "FP40"}]}'
+        )
+        return ChatResponse(provider="fake", model="m", text=text)
+
+    llm = LLMClient(
+        settings,
+        providers={"fake": FakeProvider(handler=handler)},
+        stage_targets={s: ("fake", "m") for s in Stage},
+    )
+    result = analyze(pages, method="llm", llm=llm)
+    assert result.method == "llm" and len(prompts) == 2  # no repair call was needed
+    assert result.classification.confidence == 0.99
+    assert result.fields["full_name"].confidence == 0.95
+    assert result.fields["mrz"].value == mrz
+    assert not any("mrz" in p for p in prompts)
+
+
 # ---------------- vision and OCR (DI-2) ----------------
 
 
