@@ -25,7 +25,6 @@ Every exception is in the repository, next to the thing it excuses.
 | Where | What |
 |---|---|
 | `infra/**/*.tf`, `checkov:skip` comments | Mostly cost: features such as Multi-AZ or customer-managed keys that a demo does not need |
-| `.zap/api.conf` | SQL injection and path traversal rules on `POST /cases` only: a repeated reference returns 409, which ZAP misreads. A test covers it |
 | `.zap/web.conf` | Missing form token: Next.js Server Actions check the Origin header |
 | `.trivyignore` | Empty unless a finding is accepted, with an expiry date |
 
