@@ -20,6 +20,9 @@ def current_user(db: DbSession, authorization: Annotated[str | None, Header()] =
         claims = decode_token(authorization.split(" ", 1)[1].strip())
     except InvalidToken as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    # Tokens for one document or for the MCP server are signed with the same secret.
+    if "sub" not in claims or "aud" in claims:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not a session token")
     user = db.get(User, uuid.UUID(claims["sub"]))
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found or inactive")

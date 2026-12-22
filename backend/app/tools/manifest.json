@@ -1,0 +1,115 @@
+{
+  "case.add_note": {
+    "definition_sha256": "2f560b615ad7e5e8d0134cb40e307925874bea8e78be1463f819fe81bc2a6e48",
+    "execute_roles": [
+      "analyst",
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "low"
+  },
+  "case.get_details": {
+    "definition_sha256": "6ac782fc2628fcba5a95dc5dac3deacd708e6463a1684b076725c222bb408f81",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "case.set_status": {
+    "definition_sha256": "e08fc98feeb80fb3b6374ae28b249ab6e1ad46f986f0f0e3b5186bc56b0d41c1",
+    "execute_roles": [
+      "analyst",
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "medium"
+  },
+  "core_banking.get_customer_status": {
+    "definition_sha256": "e9aaec72ed52e20bce44512fd564cf01708904bb837754754a6e73fb367c68cf",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "crm.get_customer": {
+    "definition_sha256": "2c9a4c3c4fb9cd06ad4869eaba283489dca9f571a8c3e7faf6156510b872bc51",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "crm.update_customer": {
+    "definition_sha256": "8e4058cb7aaa14d9106974f811872ba9b7652a8d8dafb3bd044858bfb23ccdaa",
+    "execute_roles": [
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "high"
+  },
+  "document_request.send": {
+    "definition_sha256": "0786b373187302c7e2080454cabda66040d83d751fb718d2644dad328fd96d19",
+    "execute_roles": [
+      "analyst",
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "low"
+  },
+  "email.send_customer": {
+    "definition_sha256": "6cbab7e16825ee088b32e62bfede89beab92a1dce5c944e5485a27455d769d73",
+    "execute_roles": [
+      "analyst",
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "medium"
+  },
+  "policy.search": {
+    "definition_sha256": "aa512371254fdb1bd12c97dc12177bdee8f849e2c9b1a11fae5a30ab62b44bb8",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "registry.get_company": {
+    "definition_sha256": "ee411c90b8d254c38f081e55b0534f3c197879d1ca3500b63c3eb4d14d4af443",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "sanctions.screen": {
+    "definition_sha256": "a7bf3cbe6197d22e7407f466d4470e5927f35176912875c660df113beafccaf3",
+    "execute_roles": [
+      "agent",
+      "analyst",
+      "compliance"
+    ],
+    "kind": "read",
+    "risk": "low"
+  },
+  "ticket.create": {
+    "definition_sha256": "02e35545bfbf7845332fbcdaf3fc575f486b2d9b8e1a8d4d693aa43d3fd0ee6a",
+    "execute_roles": [
+      "analyst",
+      "compliance"
+    ],
+    "kind": "write",
+    "risk": "low"
+  }
+}

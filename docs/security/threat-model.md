@@ -44,7 +44,7 @@ flowchart LR
   worker --> llm
   worker --> tools --> bank
   worker --> db
-  mcpclient --> mcp --> tools
+  mcpclient -- token --> mcp --> tools
   gh -- signed images, OIDC --> B2
 ```
 
@@ -59,12 +59,25 @@ flowchart LR
 | TM-05 | Unlimited password guessing that leaves no trace | S, R | - | 6 high | **Fixed.** 10 failures in 15 minutes lock that account name, and each one is audited |
 | TM-06 | A created case is audited as "system", so nobody knows who made it | R | - | 4 medium | Open |
 | TM-07 | The application's database user is a superuser and could switch off the audit trigger | T, R | - | 6 high | Open |
-| TM-08 | The MCP server in HTTP mode has no authentication | S, E | Excessive agency | 6 high | Open. Use the default stdio mode only |
+| TM-08 | The MCP server in HTTP mode has no authentication | S, E | Excessive agency | 6 high | **Fixed.** One-hour tokens per user with read or propose scope, a call limit and audit (`app/mcp_server.py`) |
 | TM-09 | Instructions hidden in a customer document steer an agent; the detector knows only some English phrases | T | Prompt injection | 4 medium | Open. Write actions still need human approval |
 | TM-10 | Unlimited uploads and agent runs fill the disk or the queue | D | Unbounded consumption | 4 medium | Open |
-| TM-11 | A hijacked action, image or package enters the build | T | Supply chain | 6 high | **Fixed in code.** Pinned digests, scans, signing. Branch protection has to be switched on in GitHub |
+| TM-11 | A hijacked action, image or package enters the build | T | Supply chain | 6 high | **Fixed in code.** Pinned digests, scans, signing. The ruleset in `.github/rulesets/main.json` has to be imported in GitHub |
 
-Fixes are covered by `backend/tests/test_security_hardening.py`. The account limit in TM-05
+### AI-assisted development and the pipeline
+
+| ID | Threat | STRIDE | AI | Risk | Status |
+|---|---|---|---|---|---|
+| TM-12 | A coding assistant adds an invented package name that an attacker has registered | T | Supply chain | 6 high | **Fixed.** `scripts/security/change_guard.py` refuses unknown and new packages |
+| TM-13 | Hidden text in an issue, document or rules file steers a coding assistant | T, E | Prompt injection | 6 high | **Reduced.** Invisible characters are refused, risky actions need a person. Visible text can still persuade |
+| TM-14 | An assistant removes a test or silences a scanner to get to green | T, R | - | 6 high | **Fixed.** Such a change needs a written reason in the pull request |
+| TM-15 | An assistant sends secrets or personal data to its provider | I | Sensitive information disclosure | 6 high | **Reduced.** Secret files are blocked in `.claude/settings.json`; other assistants need the same by hand |
+| TM-16 | A changed tool description redirects an agent (tool poisoning) | T, E | Supply chain | 4 medium | **Fixed.** `app/tools/manifest.json` holds a reviewed hash of every tool |
+| TM-17 | A pull request changes its own checks | T, E | - | 6 high | **Reduced.** The guard runs from the base branch and flags gate files. With one maintainer nobody else reviews them |
+| TM-18 | A stolen pipeline credential is used to deploy | S, E | - | 6 high | **Fixed.** No stored cloud key; the AWS role accepts one repository and environment, for one hour |
+
+Fixes are covered by `backend/tests/test_security_hardening.py`, `backend/tests/test_mcp_security.py` and
+`scripts/security/test_change_guard.py`. The account limit in TM-05
 means an attacker can lock a known account name for 15 minutes; that is accepted for a demo.
 
 ## Controls that already worked

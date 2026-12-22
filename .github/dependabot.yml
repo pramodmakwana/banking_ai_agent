@@ -20,6 +20,9 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 3
     groups: { node: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: # major versions that must move together with Next.js and the Node version we run
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
   - package-ecosystem: docker
     directory: /backend
     schedule: { interval: weekly }
@@ -32,6 +35,8 @@ updates:
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 3
     groups: { frontend-image: { patterns: ["*"], update-types: [minor, patch] } }
+    ignore: # move to the next long-term support version by hand
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly }

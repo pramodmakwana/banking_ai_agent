@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 45
     environment: production
     permissions:
+      actions: read
       contents: read
       packages: read
       attestations: read
@@ -29,6 +30,17 @@ jobs:
       SERVER: banking-ai-agent
       AWS_REGION: ${{ vars.AWS_REGION }}
     steps:
+      - name: Release gate, every workflow passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
+            --jq '[.workflow_runs[] | {workflow: .name, conclusion, url: .html_url, finished: .updated_at}]' > gates.json
+          jq -r '.[] | "- \(.workflow): \(.conclusion // "still running") \(.url)"' gates.json | tee -a "$GITHUB_STEP_SUMMARY"
+          for gate in CI Security Release Kubernetes DAST; do
+            jq -e --arg gate "$gate" 'any(.[]; .workflow == $gate and .conclusion == "success")' gates.json > /dev/null \
+              || { echo "::error::$gate has not passed on $GITHUB_SHA. Nothing was deployed."; exit 1; }
+          done
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -95,3 +107,24 @@ jobs:
           [ "$status" = Success ] || { echo "::error::Deployment ended as $status"; exit 1; }
           ip="$(aws ec2 describe-instances --instance-ids "$ID" --output text --query 'Reservations[0].Instances[0].PublicIpAddress')"
           echo "Deployed \`$GITHUB_SHA\` to http://$ip" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the evidence
+        if: always()
+        env:
+          BACKEND: ${{ steps.images.outputs.backend }}
+          FRONTEND: ${{ steps.images.outputs.frontend }}
+          RESULT: ${{ job.status }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -s gates.json ] || echo '[]' > gates.json
+          jq -n --slurpfile gates gates.json '{
+            result: env.RESULT, commit: env.GITHUB_SHA, requested_by: env.GITHUB_ACTOR, run: env.RUN,
+            time: (now | todate), images: {backend: env.BACKEND, frontend: env.FRONTEND},
+            signature_and_provenance_verified: (env.FRONTEND != ""), gates: $gates[0]
+          }' | tee release-evidence.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-evidence
+          path: release-evidence.json
+          retention-days: 90
