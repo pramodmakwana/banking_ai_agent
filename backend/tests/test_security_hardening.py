@@ -142,21 +142,16 @@ def test_unstorable_text_is_a_client_error(api) -> None:
     assert api.post("/api/v1/cases", json=body, headers=h).status_code == 422
 
 
-def test_attack_text_in_a_case_reference_is_only_text(api) -> None:
-    """Backs the ZAP exceptions in .zap/api.conf (rules 6 and 40018 on POST /cases)."""
+@pytest.mark.parametrize("field", ["reference", "customer_ref"])
+@pytest.mark.parametrize(
+    "text_", ["x' AND 1=1 -- ", "../../etc/passwd", "<script>alert(1)</script>", "NB-1\n", "R" * 65]
+)
+def test_case_identifiers_accept_only_identifiers(api, field, text_) -> None:
     h = api.headers_for("analyst")
-    tag = uuid.uuid4().hex[:8]
-    body = {"case_type": "identity_mismatch", "customer_ref": "C", "application": {}}
-    body["application_date"] = "2026-01-01"
-    attacks = ("' AND 1=1 -- ", "' AND 1=2 -- ", "'; DROP TABLE cases; --", "/../../etc/passwd")
-    for ref in (tag + attack for attack in attacks):
-        r = api.post("/api/v1/cases", json={**body, "reference": ref}, headers=h)
-        assert (r.status_code, r.json()["reference"]) == (201, ref)
-        assert (
-            api.post("/api/v1/cases", json={**body, "reference": ref}, headers=h).status_code == 409
-        )
-    found = api.get("/api/v1/cases", params={"q": tag}, headers=h).json()
-    assert len(found) == len(attacks)
+    body = {"reference": f"NB-{uuid.uuid4().hex[:8]}", "case_type": "identity_mismatch"}
+    body |= {"customer_ref": "C-30000", "application_date": "2026-01-01"}
+    assert api.post("/api/v1/cases", json=body | {field: text_}, headers=h).status_code == 422
+    assert api.post("/api/v1/cases", json=body, headers=h).status_code == 201
 
 
 def test_security_headers_and_agents_need_sign_in(api) -> None:
