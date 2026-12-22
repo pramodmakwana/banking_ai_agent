@@ -41,16 +41,29 @@ data "aws_subnet" "default" {
 }
 
 resource "aws_security_group" "web" {
-  name        = "${var.name}-web"
+  name = "${var.name}-web"
+  # Older than the HTTPS setup: AWS would replace the whole group to change this text.
   description = "Port 80 from allowed IPs only; nothing else inbound"
   vpc_id      = data.aws_vpc.default.id
 }
 
-resource "aws_vpc_security_group_ingress_rule" "http" {
+resource "aws_vpc_security_group_ingress_rule" "https" {
   for_each          = local.web_cidrs
   security_group_id = aws_security_group.web.id
-  description       = "App over HTTP"
+  description       = "App over HTTPS"
   cidr_ipv4         = each.value
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}
+
+# Let's Encrypt checks from changing addresses that it does not publish. Port 80 serves only
+# that check and a redirect to HTTPS, never the app (Caddyfile).
+resource "aws_vpc_security_group_ingress_rule" "certificate" {
+  #checkov:skip=CKV_AWS_260:Let's Encrypt has no fixed addresses; port 80 only answers its check and redirects to HTTPS
+  security_group_id = aws_security_group.web.id
+  description       = "Certificate checks and redirect to HTTPS"
+  cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
@@ -87,7 +100,7 @@ resource "aws_iam_instance_profile" "server" {
 }
 
 resource "aws_instance" "server" {
-  #checkov:skip=CKV_AWS_88:The only server; the security group allows port 80 from chosen addresses only
+  #checkov:skip=CKV_AWS_88:The only server; the security group allows the app from chosen addresses only
   #checkov:skip=CKV_AWS_126:Detailed monitoring is billed; the idle alarm works on basic metrics
   ami                                  = data.aws_ssm_parameter.ubuntu.value
   instance_type                        = var.instance_type
@@ -145,7 +158,8 @@ resource "aws_instance" "server" {
 
   lifecycle {
     # A newer Ubuntu image must not replace a server that already holds the demo.
-    ignore_changes = [ami, user_data]
+    # A stopped server has no public address, which must not count as a change either.
+    ignore_changes = [ami, user_data, associate_public_ip_address]
   }
 }
 

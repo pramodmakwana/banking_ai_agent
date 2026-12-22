@@ -98,6 +98,7 @@ resource "aws_ssm_document" "deploy" {
       Commit         = { type = "String", allowedPattern = "^[0-9a-f]{40}$" }
       BackendDigest  = { type = "String", allowedPattern = "^sha256:[0-9a-f]{64}$" }
       FrontendDigest = { type = "String", allowedPattern = "^sha256:[0-9a-f]{64}$" }
+      Rehearse       = { type = "String", default = "false", allowedValues = ["true", "false"] }
     }
     mainSteps = [{
       action = "aws:runShellScript"
@@ -109,6 +110,7 @@ resource "aws_ssm_document" "deploy" {
           "export COMMIT='{{ Commit }}'",
           "export BACKEND_DIGEST='{{ BackendDigest }}'",
           "export FRONTEND_DIGEST='{{ FrontendDigest }}'",
+          "export REHEARSE='{{ Rehearse }}'",
         ], split("\n", replace(file("${path.module}/deploy.sh"), "\r", "")))
       }
     }]

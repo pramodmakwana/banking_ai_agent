@@ -2,6 +2,7 @@
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0"
 set -euo pipefail
 export HOME=/root
+REHEARSE="${REHEARSE:-false}"
 APP=/opt/banking_ai_agent
 REPO=ghcr.io/pramodmakwana
 WORKFLOW="https://github.com/pramodmakwana/banking_ai_agent/.github/workflows/release.yml@refs/heads/main"
@@ -27,29 +28,53 @@ PREVIOUS="$(git rev-parse HEAD)"
 git checkout -q --detach "$COMMIT"
 
 compose() { docker compose --env-file .env --env-file .env.release -f docker-compose.yml -f docker-compose.ec2.yml -f docker-compose.release.yml "$@"; }
+# healthy <tries>: both apps answer, checked every 5 seconds
 healthy() {
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 "$1"); do
     curl -fs -o /dev/null http://127.0.0.1:8000/health && curl -fs -o /dev/null http://127.0.0.1:3000/login && return 0
     sleep 5
   done
   return 1
 }
+note() { echo "$(date -u +%FT%TZ) $*" | tee -a /var/log/banking-releases.log; }
+roll_back() {
+  git checkout -q --detach "$PREVIOUS"
+  cp .env.release.previous .env.release
+  # Releases from before the app had its own database account still sign in as the superuser.
+  if grep -q '//bank:bank@' docker-compose.yml; then
+    compose up -d --no-build --wait postgres
+    compose exec -T postgres psql -q -U bank -d bank -c "ALTER ROLE bank PASSWORD 'bank'" < /dev/null
+  fi
+  compose up -d --no-build && healthy 60
+}
 
 # 3. Deploy, and go back to the last working release if the app does not come up.
+if [ "$REHEARSE" = true ] && [ ! -f .env.release ]; then echo "Nothing to roll back to yet. Deploy once first."; exit 1; fi
+# The app's own database password. Made once, on this server.
+grep -q '^DB_PASSWORD=' .env || printf '\nDB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
 [ -f .env.release ] && cp .env.release .env.release.previous
 printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\n' "$BACKEND_IMAGE" "$FRONTEND_IMAGE" > .env.release
-if compose pull -q backend worker frontend && compose up -d --no-build && healthy; then
-  echo "$(date -u +%FT%TZ) $COMMIT $BACKEND_DIGEST $FRONTEND_DIGEST" >> /var/log/banking-releases.log
+
+tries=60
+up=false
+compose pull -q backend worker frontend && compose up -d --no-build && up=true
+if [ "$up" = true ] && [ "$REHEARSE" = true ]; then
+  echo "REHEARSAL: stopping the new API on purpose, to see whether the server recovers."
+  healthy 60 || true
+  compose stop backend
+  tries=3
+fi
+if [ "$up" = true ] && healthy "$tries"; then
+  note "$COMMIT $BACKEND_DIGEST $FRONTEND_DIGEST"
   docker image prune -f > /dev/null
   echo "Deployed $COMMIT"
-else
-  echo "The new release is not healthy."
-  compose logs --tail 40 backend frontend || true
-  if [ -f .env.release.previous ]; then
-    git checkout -q --detach "$PREVIOUS"
-    cp .env.release.previous .env.release
-    compose up -d --no-build
-    echo "Rolled back to $PREVIOUS"
-  fi
-  exit 1
+  exit 0
 fi
+
+echo "The new release is not healthy."
+compose logs --tail 40 migrate backend frontend || true
+[ -f .env.release.previous ] || exit 1
+if ! roll_back; then note "ROLLBACK FAILED from $COMMIT to $PREVIOUS"; exit 1; fi
+note "rolled back from $COMMIT to $PREVIOUS, healthy again"
+[ "$REHEARSE" = true ] || exit 1
+echo "REHEARSAL PASSED: the previous release is running again."

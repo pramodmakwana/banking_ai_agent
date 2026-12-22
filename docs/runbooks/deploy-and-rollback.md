@@ -24,6 +24,13 @@ cosign verify "$IMAGE" \
 gh attestation verify "oci://$IMAGE" --repo pramodmakwana/banking_ai_agent
 ```
 
+## Rehearse a rollback
+
+In Actions, **Deploy**, **Run workflow**, tick the rehearsal box. The server installs the new
+release, stops its API on purpose, notices that it is unhealthy and brings the previous release
+back. The run is green only if the previous release answers again. The app is down for about a
+minute or two. Run Deploy again without the tick to install the release for real.
+
 ## Roll back
 
 **Best:** `git revert` the bad commit, merge it, wait for Release, run Deploy. History stays honest.
@@ -34,6 +41,7 @@ gh attestation verify "oci://$IMAGE" --repo pramodmakwana/banking_ai_agent
 cat /var/log/banking-releases.log          # time, commit and digests of each good release
 git checkout --detach <previous commit>
 cp .env.release.previous .env.release
+# only if that commit is 9a4d210 or older: dc exec postgres psql -U bank -d bank -c "ALTER ROLE bank PASSWORD 'bank'"
 dc up -d --no-build
 curl -f http://127.0.0.1:8000/health
 ```

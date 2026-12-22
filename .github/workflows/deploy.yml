@@ -5,6 +5,11 @@ name: Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      rehearse_rollback:
+        description: "Rehearsal: break the new release on purpose and check that the old one comes back"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -94,9 +99,10 @@ jobs:
           ID: ${{ steps.server.outputs.id }}
           BACKEND: ${{ steps.images.outputs.backend }}
           FRONTEND: ${{ steps.images.outputs.frontend }}
+          REHEARSE: ${{ inputs.rehearse_rollback }}
         run: |
           command="$(aws ssm send-command --document-name "$SERVER-deploy" --instance-ids "$ID" \
-            --parameters "Commit=$GITHUB_SHA,BackendDigest=$BACKEND,FrontendDigest=$FRONTEND" \
+            --parameters "Commit=$GITHUB_SHA,BackendDigest=$BACKEND,FrontendDigest=$FRONTEND,Rehearse=$REHEARSE" \
             --output text --query Command.CommandId)"
           status=Pending
           for _ in $(seq 160); do
@@ -108,7 +114,11 @@ jobs:
             --query '[StandardOutputContent, StandardErrorContent]'
           [ "$status" = Success ] || { echo "::error::Deployment ended as $status"; exit 1; }
           ip="$(aws ec2 describe-instances --instance-ids "$ID" --output text --query 'Reservations[0].Instances[0].PublicIpAddress')"
-          echo "Deployed \`$GITHUB_SHA\` to http://$ip" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$REHEARSE" = true ]; then
+            echo "Rehearsal passed: \`$GITHUB_SHA\` was stopped on purpose and the server went back to the previous release." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Deployed \`$GITHUB_SHA\` to https://$ip" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Record the evidence
         if: always()
@@ -116,11 +126,12 @@ jobs:
           BACKEND: ${{ steps.images.outputs.backend }}
           FRONTEND: ${{ steps.images.outputs.frontend }}
           RESULT: ${{ job.status }}
+          REHEARSE: ${{ inputs.rehearse_rollback }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           [ -s gates.json ] || echo '[]' > gates.json
           jq -n --slurpfile gates gates.json '{
-            result: env.RESULT, commit: env.GITHUB_SHA, requested_by: env.GITHUB_ACTOR, run: env.RUN,
+            result: env.RESULT, rollback_rehearsal: (env.REHEARSE == "true"), commit: env.GITHUB_SHA, requested_by: env.GITHUB_ACTOR, run: env.RUN,
             time: (now | todate), images: {backend: env.BACKEND, frontend: env.FRONTEND},
             signature_and_provenance_verified: (env.FRONTEND != ""), gates: $gates[0]
           }' | tee release-evidence.json

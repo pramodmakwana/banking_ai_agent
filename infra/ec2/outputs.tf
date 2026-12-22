@@ -8,7 +8,7 @@ output "region" {
 
 output "url" {
   description = "Address right now. It changes after every stop and start; scripts/start.sh prints the new one."
-  value       = "http://${aws_instance.server.public_ip}"
+  value       = "https://${aws_instance.server.public_ip}"
 }
 
 output "setup_log_command" {

@@ -47,8 +47,9 @@ You can change all three in `terraform.tfvars` (see `variables.tf`).
 - One EC2 server (Ubuntu 24.04) in your account's default network. No load balancer,
   no NAT gateway, no Elastic IP, no database service: those are what make the other
   setup expensive.
-- A firewall (security group) that allows **only port 80, only from your own IP**
-  (and any addresses you add). Postgres, Redis, MinIO, Ollama and the API are not
+- A firewall (security group) that allows the app on **port 443 only from your own IP**
+  (and any addresses you add). Port 80 is open to everyone, but only answers the certificate check
+  and redirects to HTTPS. Postgres, Redis, MinIO, Ollama and the API are not
   reachable from the internet. There is no SSH port; you get a browser shell through
   AWS Session Manager instead.
 - On first boot the server installs Docker, clones this repository, writes `.env`
@@ -56,8 +57,9 @@ You can change all three in `terraform.tfvars` (see `variables.tf`).
   data and (by default) lets the agents investigate every demo case, so results are
   ready when you show it.
 
-The app is served over plain HTTP. That is fine for this demo, because all data in it
-is synthetic. Never put real personal data in it.
+The app is served over HTTPS with a free Let's Encrypt certificate for the server's current IP
+address. A new one is made after every start, which takes up to a minute. All data is synthetic.
+Never put real personal data in it.
 
 ---
 
@@ -168,7 +170,7 @@ terraform apply
 ```
 
 Terraform lists what it will create and asks **Enter a value**: type `yes`. After
-about a minute it prints `url = "http://..."`.
+about a minute it prints `url = "https://..."`.
 
 Keep this folder (`infra/ec2`): the files Terraform writes here (`terraform.tfstate`)
 are how it remembers what it created, and you need them to delete it later.
@@ -279,6 +281,7 @@ the IAM console.
 | `terraform apply` says the instance type is not eligible for the Free Tier | You are on the Free plan: set `instance_type = "m7i-flex.large"` |
 | `terraform apply` says `InsufficientInstanceCapacity` | Try again later, or another type such as `m7i-flex.large` or `t3.xlarge` |
 | Page does not load | `bash scripts/status.sh`. If it is stopped, start it. If running, your IP may have changed: `terraform apply`. Right after the first apply, setup is still running (step 6) |
+| Browser warns about the certificate | The first certificate takes up to a minute: reload. If it stays, port 80 is closed: run `terraform apply`, then stop and start the server |
 | Server stopped during a demo | The idle alarm or 3-hour limit stopped it. `bash scripts/start.sh` and continue; nothing is lost |
 | Every case escalates with "LLM" errors | Models still downloading (see the setup log), or the server is short of memory: use `chat_model = "qwen2.5:3b"` and, on the server, `sudo docker compose -f docker-compose.yml -f docker-compose.ec2.yml exec ollama ollama pull qwen2.5:3b`, then set `OLLAMA_CHAT_MODEL=qwen2.5:3b` in `/opt/banking_ai_agent/.env` and run the `up -d` command from step 9 |
 | Sign-in fails | Use the `demo_password` from `terraform.tfvars` *at the time of the first apply*; changing it later does not change the server |

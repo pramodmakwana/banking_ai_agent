@@ -20,7 +20,10 @@ The acceptance record is in [acceptance.md](acceptance.md).
 | 13 | AI-written code | [Policy](ai-coding-policy.md), `.claude/settings.json`, `scripts/security/change_guard.py` | Invented or new packages, hidden characters, unexplained gate changes and a missing declaration fail | Change guard summary on each pull request |
 | 14 | MCP and tool permissions | `app/mcp_server.py`: token per user, scope, call limit; `app/tools/manifest.json` | A call outside the scope is refused; a changed tool fails the tests | `tool.denied` in the audit log |
 | 15 | Merge and release gate | `.github/rulesets/main.json`; first step of `deploy.yml` | No merge with a red check; no deployment unless CI, Security and Release passed, and only of the tested digests | `release-evidence` artifact, 90 days |
-| 16 | Metrics | `scripts/security/metrics.py`, every Monday | None, they inform | `pipeline-metrics` artifact, 90 days |
+| 16 | HTTPS | `infra/ec2/Caddyfile`, `caddy-start.sh`: a Let's Encrypt certificate for the current IP address, renewed every few days | Port 80 only redirects; the app answers on 443, from chosen addresses | Certificate in the browser |
+| 17 | Database least privilege | `backend/app/db/roles.py`, run by the one-shot `migrate` service | Staging fails if the app account could change the audit log | Release log, Staging job |
+| 18 | Rollback | `infra/aws-oidc/deploy.sh`; Deploy has a rehearsal switch | An unhealthy release is replaced by the previous one | Deploy log, `/var/log/banking-releases.log` |
+| 19 | Metrics | `scripts/security/metrics.py`, every Monday | None, they inform | `pipeline-metrics` artifact, 90 days |
 
 ## Exceptions
 
@@ -29,12 +32,14 @@ Every exception is in the repository, next to the thing it excuses.
 | Where | What |
 |---|---|
 | `infra/**/*.tf`, `checkov:skip` comments | Mostly cost: features such as Multi-AZ or customer-managed keys that a demo does not need |
+| `infra/ec2/main.tf`, port 80 | Open to everyone: Let's Encrypt has no fixed addresses. It serves only the certificate check and a redirect |
 | `.zap/web.conf` | Missing form token: Next.js Server Actions check the Origin header |
 | `.trivyignore` | Empty unless a finding is accepted, with an expiry date |
 
 ## Limits worth knowing
 
 - One person writes and approves changes, so there is no real separation of duties.
-- The demo server uses plain HTTP and is limited to chosen IP addresses. It must never hold real data.
+- The demo server is limited to chosen IP addresses and must never hold real data. If Let's Encrypt cannot reach it, it falls back to its own certificate and browsers show a warning.
+- The Kubernetes and ECS examples still sign in to the database as its owner.
 - `k8s/admission/verify-signatures.yaml` needs Kyverno and has not been tested on a cluster.
-- Findings TM-06, TM-07, TM-09 and TM-10 in the [threat model](threat-model.md) are still open.
+- Findings TM-06, TM-09 and TM-10 in the [threat model](threat-model.md) are still open.

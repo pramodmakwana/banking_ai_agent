@@ -17,6 +17,8 @@ SEED_PASSWORD=$SEED_PASSWORD
 AGENT_MODE=rules
 DOCUMENT_METHOD=rules
 RAG_USE_VECTOR=false
+DB_PASSWORD=$(openssl rand -hex 24)
+DB_ADMIN_LOCK=true
 ENV
 
 services=(postgres redis backend worker frontend)
@@ -36,3 +38,5 @@ else
   "${compose[@]}" up -d --build --wait --wait-timeout 300 "${services[@]}"
 fi
 "${compose[@]}" exec -T backend python -m app.seed --rules
+# The app must not be able to touch the audit log or its trigger (TM-07).
+"${compose[@]}" exec -T backend python -m app.db.roles --check
