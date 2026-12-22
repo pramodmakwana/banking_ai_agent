@@ -11,6 +11,11 @@ class ProviderError(RuntimeError):
     """A provider call failed in a way worth retrying (timeouts, 5xx, rate limits)."""
 
 
+class ProviderTimeout(ProviderError):
+    """A local model was still writing when the time ran out. Not retried: the same request
+    on the same machine takes just as long again."""
+
+
 class ProviderRefusal(RuntimeError):
     """The model declined the request. Not retried; the case goes to a human."""
 

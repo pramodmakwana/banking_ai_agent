@@ -119,7 +119,8 @@ and the decision records in [docs/adr](docs/adr).
 Every pull request runs Semgrep, CodeQL, dependency and image scans, Checkov and OPA policies.
 Merges to `main` produce signed images with an SBOM and build provenance, and the deployment
 refuses anything unsigned. GitHub signs in to AWS with short-lived OIDC credentials, so no cloud
-key is stored. ZAP attacks a staging copy every week.
+key is stored. Images are built once: ZAP attacks a staging copy of those exact images before they
+are signed, and production gets the same digests.
 
 - [Controls and evidence](docs/security/controls.md) and [threat model](docs/security/threat-model.md)
 - [Policy for AI coding assistants](docs/security/ai-coding-policy.md), [developer playbook](docs/security/developer-playbook.md) and [SDLC assessment](docs/security/sdlc-assessment.md)

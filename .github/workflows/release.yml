@@ -1,5 +1,7 @@
-# Builds both images on main, then scan -> SBOM -> signature -> provenance. An image that
-# fails the scan stays unsigned, and the deployment refuses unsigned images.
+# Build once, promote the same bytes. Each image is built one time and from then on named by its
+# digest: staging and the Kubernetes test run that digest, then it gets an SBOM, a scan, a
+# signature and provenance. The signature therefore means "tested and scanned", and Deploy
+# promotes only a signed digest to production. An image that fails any step stays unsigned.
 name: Release
 
 on:
@@ -14,25 +16,27 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  REPO: ghcr.io/${{ github.repository_owner }}/banking-ai-agent
+
 jobs:
-  image:
-    name: ${{ matrix.image }}
+  build:
+    name: Build ${{ matrix.image }} once
     # Signatures name this workflow on main, so a run from any other branch is useless.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write # push to GitHub Container Registry
-      id-token: write # keyless signing
-      attestations: write # provenance and SBOM attestations
     strategy:
       matrix:
         include:
           - { image: backend, context: ., file: backend/Dockerfile }
           - { image: frontend, context: frontend, file: frontend/Dockerfile }
-    env:
-      NAME: ghcr.io/${{ github.repository_owner }}/banking-ai-agent-${{ matrix.image }}
+    outputs: # each half of the matrix fills in its own
+      backend: ${{ steps.digest.outputs.backend }}
+      frontend: ${{ steps.digest.outputs.frontend }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,16 +53,133 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
-          tags: ${{ env.NAME }}:${{ github.sha }}
+          tags: ${{ env.REPO }}-${{ matrix.image }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          provenance: false # attested below with GitHub artifact attestations
+          provenance: false # attested in the sign job with GitHub artifact attestations
 
-      - name: Scan the pushed digest
+      - id: digest
+        env:
+          PART: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "$PART=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "Built \`$REPO-$PART@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+
+  staging:
+    name: Staging, ZAP attacks the built images
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      BACKEND: ${{ needs.build.outputs.backend }}
+      FRONTEND: ${{ needs.build.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start staging from the built digests
+        run: |
+          export BACKEND_IMAGE="$REPO-backend@$BACKEND" FRONTEND_IMAGE="$REPO-frontend@$FRONTEND"
+          bash scripts/security/staging.sh
+      - name: Scan
+        run: bash scripts/security/dast.sh
+      - name: Service logs
+        if: failure()
+        run: docker ps -aq | xargs -r -n 1 docker logs --tail 100
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-reports
+          path: reports/zap
+          retention-days: 90
+
+  kubernetes:
+    name: Kubernetes runs the built images
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    env:
+      BACKEND: ${{ needs.build.outputs.backend }}
+      FRONTEND: ${{ needs.build.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Load the built digests into a throwaway cluster
+        run: |
+          for image in "backend@$BACKEND" "frontend@$FRONTEND"; do
+            docker pull --quiet "$REPO-$image"
+            docker tag "$REPO-$image" "localhost/banking-ai-agent-${image%%@*}:local"
+          done
+          kind create cluster --name banking --wait 120s
+          kind load docker-image --name banking \
+            localhost/banking-ai-agent-backend:local localhost/banking-ai-agent-frontend:local
+      - name: Deploy and test
+        run: bash scripts/security/k8s_test.sh
+      - name: What went wrong
+        if: failure()
+        run: |
+          kubectl -n banking get pods,events
+          kubectl -n banking logs --tail 50 -l 'app in (api, worker, web)' --all-containers
+
+  sign:
+    name: Scan and sign ${{ matrix.image }}
+    needs: [build, staging, kubernetes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # signatures and attestations are stored next to the image
+      id-token: write # keyless signing
+      attestations: write # provenance and SBOM attestations
+    strategy:
+      matrix:
+        image: [backend, frontend]
+    env:
+      NAME: ghcr.io/${{ github.repository_owner }}/banking-ai-agent-${{ matrix.image }}
+      DIGEST: ${{ needs.build.outputs[matrix.image] }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/banking-ai-agent-${{ matrix.image }}@${{ needs.build.outputs[matrix.image] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: SBOM (Syft, SPDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.image }}.spdx.json
+          artifact-name: sbom-${{ matrix.image }}.spdx.json
+          upload-artifact-retention: 90
+          upload-release-assets: false
+
+      - name: Scan the image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ env.NAME }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ env.IMAGE }}
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -66,41 +187,27 @@ jobs:
           exit-code: "1"
           version: v0.77.0
 
-      - name: SBOM (Syft, SPDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          image: ${{ env.NAME }}@${{ steps.build.outputs.digest }}
-          format: spdx-json
-          output-file: sbom-${{ matrix.image }}.spdx.json
-          artifact-name: sbom-${{ matrix.image }}.spdx.json
-          upload-artifact-retention: 90
-          upload-release-assets: false
-
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.7
       - name: Sign with Cosign (keyless)
-        env:
-          IMAGE: ${{ env.NAME }}@${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE"
 
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.NAME }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ env.DIGEST }}
           push-to-registry: true
           create-storage-record: false
       - name: Attest the SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.NAME }}
-          subject-digest: ${{ steps.build.outputs.digest }}
+          subject-digest: ${{ env.DIGEST }}
           sbom-path: sbom-${{ matrix.image }}.spdx.json
           push-to-registry: true
           create-storage-record: false
 
       - name: Summary
-        env:
-          IMAGE: ${{ env.NAME }}@${{ steps.build.outputs.digest }}
-        run: echo "Signed \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Tested, scanned and signed \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"

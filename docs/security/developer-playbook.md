@@ -11,8 +11,9 @@ cd ../frontend && npm run lint && npm run typecheck && npm run build
 git push -u origin my-change          # then open a pull request
 ```
 
-Pull request checks take about 3 minutes. Merge when all are green. `main` then builds and signs the
-images, and a person starts Deploy.
+Pull request checks take about 3 minutes. Merge when all are green. `main` then builds the
+images once, tests those exact images in staging and signs them (about 20 minutes), and a person
+starts Deploy.
 
 ## A check is red
 
@@ -25,7 +26,7 @@ images, and a person starts Deploy.
 | Terraform scan and policy gate | A setting breaks a rule in `policy/` | Fix it, or skip with a reason next to the resource |
 | Evaluation gate | The agent got worse | Compare the run in the Evaluation Studio. Do not lower the threshold |
 | Secret scan | Something looks like a key | If it is real, **rotate it first** ([rotation](../runbooks/secret-rotation.md)) |
-| DAST, on `main` | ZAP got through | Download `zap-reports`, repeat the request, fix it, add a test |
+| Release, Staging job | ZAP got through | Download `zap-reports`, repeat the request, fix it, add a test |
 
 **It is a false positive?** Say so next to the finding, with a reason, as narrowly as possible: one
 line or one URL, never the whole rule. If a rule is wrong three times, change the rule.

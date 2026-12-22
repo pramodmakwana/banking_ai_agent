@@ -27,8 +27,8 @@ These could not run on a development machine. Paste a link to the run as evidenc
 |---|---|---|---|---|
 | 1 | CI and Security pass on `main` | Actions tab | | |
 | 2 | CodeQL and Semgrep results are visible and triaged | Security tab, Code scanning | | |
-| 3 | DAST passes | Actions, DAST, Run workflow | | |
-| 4 | Kubernetes test passes on kind | Actions, Kubernetes | | |
+| 3 | ZAP passes on the release images | Actions, Release, Staging job | | |
+| 4 | Kubernetes test passes with the release images | Actions, Release, Kubernetes job | | |
 | 5 | Both images have a signature, provenance and an SBOM | Release summary; commands in [deploy-and-rollback.md](../runbooks/deploy-and-rollback.md) | | |
 | 6 | A failing check blocks a merge | Open a test pull request that adds `eval(x)` in the backend | | |
 | 7 | Deployment works with no AWS key stored in GitHub | Actions, Deploy; Settings, Secrets is empty | | |
